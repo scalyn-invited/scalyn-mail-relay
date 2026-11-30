@@ -14,6 +14,8 @@ final class ProviderDeliveryCardTest extends TestCase {
    'window_start'=>'<script>private</script>','window_end'=>'2026-10-06 00:00:00'
   ]);
   $providers=[['id'=>'brevo','label'=>'Brevo','is_active'=>$active,'configured'=>true,'transport'=>'API (HTTPS)','health'=>$health,'evidence'=>'collecting']];
+  $gmail_oauth_result  = false;  // No OAuth result to display.
+  $show_gmail_configure = false;  // No inline configure form.
   ob_start();
   try {include dirname(__DIR__,2).'/admin/views/providers.php';return ob_get_contents();}
   finally {ob_end_clean();}

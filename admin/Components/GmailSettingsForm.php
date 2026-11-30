@@ -147,12 +147,16 @@ final class GmailSettingsForm {
 		$state        = $client->generate_state();
 		$redirect_uri = $this->get_redirect_uri();
 
-		// Store single-use state+verifier, keyed by user. TTL is 10 minutes.
+		// Store single-use state+verifier+nonce, keyed by user. TTL is 10 minutes.
+		// The nonce is the current grant_nonce from the option store; the callback
+		// re-reads the live nonce and rejects the exchange if it has rotated (e.g.
+		// another admin disconnected or replaced credentials in the interim).
 		set_transient(
 			$this->state_transient_key(),
 			array(
 				'state'    => $state,
 				'verifier' => $pkce['verifier'],
+				'nonce'    => $this->settings->get_gmail_grant_nonce(),
 			),
 			600
 		);
@@ -194,13 +198,20 @@ final class GmailSettingsForm {
 		}
 
 		try {
-			$this->settings->save_gmail_client( $client_id, $client_secret, $this->cipher );
-			$this->saved = true;
+			$result = $this->settings->save_gmail_client( $client_id, $client_secret, $this->cipher );
 		} catch ( \Throwable $error ) {
 			$this->notice = __( 'No changes saved. Check the Client ID and Secret formats. The Client ID must end with .apps.googleusercontent.com.', 'scalyn-mail-relay' );
 			return;
 		}
+		if ( ! $result ) {
+			$this->notice = __( 'No changes saved: the settings could not be written. Try again.', 'scalyn-mail-relay' );
+			return; // Do NOT proceed to initiate_oauth().
+		}
+		$this->saved = true;
 		unset( $raw_secret, $client_secret );
+
+		// Invalidate any pending OAuth flow — credentials have changed.
+		delete_transient( $this->state_transient_key() );
 
 		// Credentials saved — now initiate the OAuth flow.
 		$this->initiate_oauth( $client_id );
@@ -216,14 +227,19 @@ final class GmailSettingsForm {
 		$raw_name = isset( $_POST['gmail_from_name'] ) ? wp_unslash( $_POST['gmail_from_name'] ) : '';
 
 		try {
-			$this->settings->save_gmail_sender(
+			$result = $this->settings->save_gmail_sender(
 				sanitize_email( (string) $raw_email ),
 				sanitize_text_field( (string) $raw_name )
 			);
-			$this->saved  = true;
-			$this->notice = __( 'Gmail sender saved.', 'scalyn-mail-relay' );
 		} catch ( \Throwable $error ) {
 			$this->notice = __( 'No changes saved. Check the sender email address.', 'scalyn-mail-relay' );
+			return;
 		}
+		if ( ! $result ) {
+			$this->notice = __( 'No changes saved: the settings could not be written. Try again.', 'scalyn-mail-relay' );
+			return;
+		}
+		$this->saved  = true;
+		$this->notice = __( 'Gmail sender saved.', 'scalyn-mail-relay' );
 	}
 }

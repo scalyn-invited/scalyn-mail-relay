@@ -354,10 +354,15 @@ final class AdminMenu {
 		// phpcs:enable WordPress.Security.ValidatedSanitizedInput.InputNotSanitized,WordPress.Security.NonceVerification.Recommended
 
 		$transient_key = 'scalyn_gmail_oauth_' . get_current_user_id();
-		$stored        = get_transient( $transient_key );
-		delete_transient( $transient_key ); // Single-use regardless of outcome.
+		// Get stored state but do NOT delete yet — wait until state is validated.
+		$stored = get_transient( $transient_key );
 
 		if ( '' !== $error_param ) {
+			// Only consume the transient if the state matches — guards against CSRF
+			// requests with a spoofed error param destroying an active pending flow.
+			if ( is_array( $stored ) && '' !== $received_state && ( $stored['state'] ?? '' ) === $received_state ) {
+				delete_transient( $transient_key );
+			}
 			$message = 'access_denied' === $error_param
 				? __( 'Google authorization was denied. No account was connected.', 'scalyn-mail-relay' )
 				: __( 'Google returned an error during authorization. Try reconnecting.', 'scalyn-mail-relay' );
@@ -373,12 +378,53 @@ final class AdminMenu {
 			exit;
 		}
 
+		// State validation BEFORE consuming transient.
 		if ( ! is_array( $stored ) || '' === $received_state || ( $stored['state'] ?? '' ) !== $received_state ) {
+			// Do NOT delete transient — this may be an unrelated request, leave the legitimate flow intact.
 			set_transient(
 				'scalyn_gmail_oauth_result_' . get_current_user_id(),
 				array(
 					'success' => false,
 					'message' => __( 'The OAuth state token is invalid or expired. Please try connecting again.', 'scalyn-mail-relay' ),
+				),
+				60
+			);
+			wp_safe_redirect( $redirect_to );
+			exit;
+		}
+
+		// State validated — now consume it (single-use).
+		delete_transient( $transient_key );
+
+		// Grant-nonce gate: every pending OAuth flow initiated by the current code stores
+		// a generation nonce. Flows without a nonce were started by an older version and
+		// cannot be bound to a credential generation — reject them so the admin is forced
+		// to restart authorization with a fully bound flow.
+		$stored_nonce = (string) ( $stored['nonce'] ?? '' );
+		if ( '' === $stored_nonce ) {
+			set_transient(
+				'scalyn_gmail_oauth_result_' . get_current_user_id(),
+				array(
+					'success' => false,
+					'message' => __( 'This authorization link is no longer valid. Please reconnect Gmail to start a fresh authorization.', 'scalyn-mail-relay' ),
+				),
+				60
+			);
+			wp_safe_redirect( $redirect_to );
+			exit;
+		}
+
+		// Grant-nonce staleness check: re-read the live nonce from the option store (not the
+		// in-memory $this->data cache) so cross-admin credential changes are always detected.
+		// If another admin disconnected, replaced credentials, or completed a newer grant while
+		// this flow was pending, the nonce will have rotated — reject the stale callback.
+		$current_nonce = Plugin::instance()->container()->get( SettingsRepository::class )->get_gmail_grant_nonce();
+		if ( $stored_nonce !== $current_nonce ) {
+			set_transient(
+				'scalyn_gmail_oauth_result_' . get_current_user_id(),
+				array(
+					'success' => false,
+					'message' => __( 'The Gmail credentials were changed while authorization was in progress. Please reconnect.', 'scalyn-mail-relay' ),
 				),
 				60
 			);
@@ -392,6 +438,19 @@ final class AdminMenu {
 				array(
 					'success' => false,
 					'message' => __( 'No authorization code received from Google. Please try again.', 'scalyn-mail-relay' ),
+				),
+				60
+			);
+			wp_safe_redirect( $redirect_to );
+			exit;
+		}
+
+		if ( \Scalyn\MailRelay\Agency\ManagedAccess::is_locked( 'providers' ) ) {
+			set_transient(
+				'scalyn_gmail_oauth_result_' . get_current_user_id(),
+				array(
+					'success' => false,
+					'message' => __( 'Provider settings are locked by the site administrator.', 'scalyn-mail-relay' ),
 				),
 				60
 			);
@@ -424,9 +483,22 @@ final class AdminMenu {
 			$refresh_token = $tokens['refresh_token'];
 			$expires_at    = time() + (int) $tokens['expires_in'];
 
-			$settings->save_gmail_tokens( $client_secret, $access_token, $refresh_token, $expires_at, $cipher );
+			$saved = $settings->save_gmail_tokens( $client_secret, $access_token, $refresh_token, $expires_at, $cipher, $stored_nonce );
 
 			unset( $tokens, $access_token, $refresh_token, $client_secret );
+
+			if ( ! $saved ) {
+				set_transient(
+					'scalyn_gmail_oauth_result_' . get_current_user_id(),
+					array(
+						'success' => false,
+						'message' => __( 'Google account could not be saved. Try reconnecting.', 'scalyn-mail-relay' ),
+					),
+					60
+				);
+				wp_safe_redirect( $redirect_to );
+				exit;
+			}
 
 			set_transient(
 				'scalyn_gmail_oauth_result_' . get_current_user_id(),

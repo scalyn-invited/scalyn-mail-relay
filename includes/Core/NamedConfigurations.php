@@ -160,6 +160,14 @@ final class NamedConfigurations {
 		if ( '' === $id ) {
 			return $next;
 		}
+		// Guard: only synchronize the active configuration item when its provider
+		// matches the current active provider. Without this check, changing Gmail
+		// credentials while a named SMTP configuration is "active" in the catalogue
+		// would incorrectly bump the SMTP item's revision.
+		$item_provider = $before['configurations']['items'][ $id ]['provider'] ?? '';
+		if ( $item_provider !== $provider ) {
+			return $next;
+		}
 		if ( ( $before[ $provider ] ?? array() ) === ( $next[ $provider ] ?? array() ) && ( $before['advanced']['dkim_selector'] ?? '' ) === ( $next['advanced']['dkim_selector'] ?? '' ) ) {
 			return $next;
 		}

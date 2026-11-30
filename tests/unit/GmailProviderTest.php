@@ -249,11 +249,56 @@ final class GmailProviderTest extends TestCase {
 
 	public static function invalid_messages(): array {
 		return array(
-			'empty_to'           => array( array( 'to' => array() ) ),
-			'invalid_recipient'  => array( array( 'to' => array( 'not-an-email' ) ) ),
-			'empty_body'         => array( array( 'body' => '' ) ),
-			'subject_crlf'       => array( array( 'subject' => "Subject\r\nX-Inject: bad" ) ),
-			'unsupported_content' => array( array( 'content_type' => 'text/xml' ) ),
+			'empty_to'                        => array( array( 'to' => array() ) ),
+			'invalid_recipient'               => array( array( 'to' => array( 'not-an-email' ) ) ),
+			'empty_body'                      => array( array( 'body' => '' ) ),
+			'subject_crlf'                    => array( array( 'subject' => "Subject\r\nX-Inject: bad" ) ),
+			'unsupported_content'             => array( array( 'content_type' => 'text/xml' ) ),
+			// Finding 4 — recipient CR/LF/NUL injection.
+			'recipient_crlf_in_display_name'  => array( array( 'to' => array( "Bad\r\nName <valid@example.com>" ) ) ),
+			'recipient_lf_in_display_name'    => array( array( 'to' => array( "Bad\nName <valid@example.com>" ) ) ),
+			'recipient_nul_in_display_name'   => array( array( 'to' => array( "Bad\x00Name <valid@example.com>" ) ) ),
+			// Finding 3 — attachments and unknown headers.
+			'attachments'                     => array( array( 'attachments' => array( '/tmp/file.txt' ) ) ),
+			'unknown_header'                  => array( array( 'headers' => array( 'X-Custom: value' ) ) ),
+			// Address validation — CR/LF/NUL injected into Cc, Bcc, Reply-To header values.
+			'cc_crlf_injection'               => array( array( 'headers' => array( "Cc: bad@example.com\r\nX-Inject: evil" ) ) ),
+			'bcc_nul_injection'               => array( array( 'headers' => array( "Bcc: bad\x00@example.com" ) ) ),
+			'reply_to_crlf_injection'         => array( array( 'headers' => array( "Reply-To: reply@example.com\r\nX-Inject: evil" ) ) ),
+			// Malformed header (missing colon) — rejected before HTTP.
+			'malformed_header'                => array( array( 'headers' => array( 'NotAHeader' ) ) ),
 		);
+	}
+
+	// -------------------------------------------------------------------------
+	// Finding 3 — Cc, Bcc, Reply-To headers preserved; unknown headers rejected
+	// -------------------------------------------------------------------------
+
+	public function test_cc_header_preserved_in_rfc2822(): void {
+		$p = new StubGmailProvider();
+		$r = $p->send( $this->message( array( 'headers' => array( 'Cc: cc@example.com' ) ) ), $this->config() );
+		$this->assertTrue( $r->success );
+		$this->assertCount( 1, $p->calls );
+		$body    = json_decode( $p->calls[0][1]['body'], true );
+		$decoded = base64_decode( strtr( $body['raw'], '-_', '+/' ) );
+		$this->assertStringContainsString( 'Cc: cc@example.com', $decoded );
+	}
+
+	public function test_bcc_header_preserved_in_rfc2822(): void {
+		$p = new StubGmailProvider();
+		$r = $p->send( $this->message( array( 'headers' => array( 'Bcc: bcc@example.com' ) ) ), $this->config() );
+		$this->assertTrue( $r->success );
+		$body    = json_decode( $p->calls[0][1]['body'], true );
+		$decoded = base64_decode( strtr( $body['raw'], '-_', '+/' ) );
+		$this->assertStringContainsString( 'Bcc: bcc@example.com', $decoded );
+	}
+
+	public function test_reply_to_header_preserved_in_rfc2822(): void {
+		$p = new StubGmailProvider();
+		$r = $p->send( $this->message( array( 'headers' => array( 'Reply-To: reply@example.com' ) ) ), $this->config() );
+		$this->assertTrue( $r->success );
+		$body    = json_decode( $p->calls[0][1]['body'], true );
+		$decoded = base64_decode( strtr( $body['raw'], '-_', '+/' ) );
+		$this->assertStringContainsString( 'Reply-To: reply@example.com', $decoded );
 	}
 }

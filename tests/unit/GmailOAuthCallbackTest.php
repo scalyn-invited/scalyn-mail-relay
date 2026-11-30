@@ -24,6 +24,12 @@ namespace Scalyn\MailRelay\Providers\Gmail {
 	if ( ! function_exists( 'Scalyn\MailRelay\Providers\Gmail\wp_safe_remote_post' ) ) {
 		function wp_safe_remote_post( string $url, array $args ): mixed {
 			$GLOBALS['_test_gmail_oauth_http_calls'][] = array( 'url' => $url, 'args' => $args );
+			// Side-effect hook: lets tests simulate concurrent credential changes that occur
+			// DURING the HTTP exchange (between the HTTP call and save_gmail_tokens() write).
+			if ( isset( $GLOBALS['_test_gmail_oauth_http_side_effect'] ) && is_callable( $GLOBALS['_test_gmail_oauth_http_side_effect'] ) ) {
+				call_user_func( $GLOBALS['_test_gmail_oauth_http_side_effect'] );
+				unset( $GLOBALS['_test_gmail_oauth_http_side_effect'] );
+			}
 			$r = $GLOBALS['_test_gmail_oauth_http_response'] ?? null;
 			if ( $r instanceof \Throwable ) {
 				throw $r;
@@ -66,6 +72,13 @@ use Scalyn\MailRelay\Core\SettingsRepository;
 final class GmailOAuthCallbackTest extends TestCase {
 
 	private const USER_ID = 1;
+
+	/**
+	 * Grant nonce pre-seeded by boot_with_gmail_client(). Tests that need a successful
+	 * callback flow must have this nonce in their state transient (set_valid_oauth_state()
+	 * includes it automatically).
+	 */
+	private const BOOT_NONCE = 'boot_test_grant_nonce_01';
 
 	protected function setUp(): void {
 		$GLOBALS['_test_current_user_can'] = array( Capabilities::MANAGE_MAIL => true );
@@ -267,7 +280,7 @@ final class GmailOAuthCallbackTest extends TestCase {
 		}
 	}
 
-	public function test_state_transient_deleted_on_mismatch(): void {
+	public function test_state_mismatch_does_not_consume_pending_transient(): void {
 		$key                                       = 'scalyn_gmail_oauth_' . self::USER_ID;
 		$GLOBALS['_test_wp_transients'][ $key ]   = array( 'state' => 'stored_state', 'verifier' => 'v' );
 		$_GET['code']                              = 'auth_code';
@@ -277,7 +290,8 @@ final class GmailOAuthCallbackTest extends TestCase {
 			( new AdminMenu() )->handle_providers_load();
 		} catch ( WpRedirectException $e ) {}
 
-		$this->assertArrayNotHasKey( $key, $GLOBALS['_test_wp_transients'] );
+		// The original pending flow transient must NOT be consumed on a state mismatch.
+		$this->assertArrayHasKey( $key, $GLOBALS['_test_wp_transients'] );
 	}
 
 	// -------------------------------------------------------------------------
@@ -379,6 +393,7 @@ final class GmailOAuthCallbackTest extends TestCase {
 				'access_cipher'  => '',  // No tokens yet — first-time flow.
 				'refresh_cipher' => '',
 				'expires_at'     => 0,
+				'grant_nonce'    => self::BOOT_NONCE,
 				'from_email'     => '',
 				'from_name'      => '',
 			),
@@ -401,10 +416,13 @@ final class GmailOAuthCallbackTest extends TestCase {
 
 	/**
 	 * Sets up the OAuth state transient and $_GET parameters for a successful callback.
+	 *
+	 * Always stores self::BOOT_NONCE so the nonce gate in the callback passes for
+	 * tests that use boot_with_gmail_client() (which seeds the same nonce).
 	 */
 	private function set_valid_oauth_state( string $state = 'valid_state', string $code = 'auth_code_123', string $verifier = 'pkce_verifier' ): void {
 		$key                                     = 'scalyn_gmail_oauth_' . self::USER_ID;
-		$GLOBALS['_test_wp_transients'][ $key ] = array( 'state' => $state, 'verifier' => $verifier );
+		$GLOBALS['_test_wp_transients'][ $key ] = array( 'state' => $state, 'verifier' => $verifier, 'nonce' => self::BOOT_NONCE );
 		$_GET['code']                            = $code;
 		$_GET['state']                           = $state;
 	}
@@ -493,6 +511,642 @@ final class GmailOAuthCallbackTest extends TestCase {
 
 		// exchange_code must NOT have been called.
 		$this->assertCount( 0, $GLOBALS['_test_gmail_oauth_http_calls'] );
+	}
+
+	// -------------------------------------------------------------------------
+	// Finding 6 — Callback does not report success on failed token save
+	// -------------------------------------------------------------------------
+
+	public function test_callback_does_not_report_connection_on_failed_token_save(): void {
+		$this->boot_with_gmail_client();
+		$this->set_valid_oauth_state();
+
+		$GLOBALS['_test_gmail_oauth_http_calls']    = array();
+		$GLOBALS['_test_gmail_oauth_http_response'] = array(
+			'response' => array( 'code' => 200 ),
+			'body'     => json_encode( array(
+				'access_token'  => 'ya29.synthetic_access',
+				'refresh_token' => '1//synthetic_refresh',
+				'expires_in'    => 3600,
+			) ),
+		);
+		// Force token save to fail.
+		$GLOBALS['_test_wp_option_write_failures'][ SettingsRepository::OPTION_KEY ] = true;
+
+		try {
+			( new AdminMenu() )->handle_providers_load();
+			$this->fail( 'Expected WpRedirectException after callback.' );
+		} catch ( WpRedirectException $e ) {}
+
+		$result = $GLOBALS['_test_wp_transients'][ 'scalyn_gmail_oauth_result_' . self::USER_ID ] ?? null;
+		$this->assertIsArray( $result );
+		$this->assertFalse( $result['success'], 'Expected success=false when token save fails.' );
+	}
+
+	// -------------------------------------------------------------------------
+	// Finding 7 — Provider lock prevents token exchange in callback
+	// -------------------------------------------------------------------------
+
+	public function test_provider_lock_prevents_token_exchange_in_callback(): void {
+		// Boot plugin with known nonce so the nonce gate passes, letting the provider
+		// lock check be what actually fires.
+		$this->boot_with_gmail_client();
+		$this->set_valid_oauth_state( 'lock_valid_state', 'auth_code_lock_valid', 'verifier_lock_valid' );
+
+		// Lock providers.
+		$GLOBALS['_test_wp_options'][ \Scalyn\MailRelay\Agency\AgencyRepository::OPTION ] = array(
+			'managed'   => true,
+			'smtp'      => true,
+			'providers' => true,
+			'critical'  => true,
+		);
+		// User does NOT have manage_options or MANAGE_AGENCY.
+		$GLOBALS['_test_current_user_can'] = array( Capabilities::MANAGE_MAIL => true );
+
+		$GLOBALS['_test_gmail_oauth_http_calls'] = array();
+
+		try {
+			( new AdminMenu() )->handle_providers_load();
+			$this->fail( 'Expected WpRedirectException after locked callback.' );
+		} catch ( WpRedirectException $e ) {}
+
+		// No exchange_code HTTP call must have been made.
+		$this->assertCount( 0, $GLOBALS['_test_gmail_oauth_http_calls'], 'Exchange code must not be called when providers are locked.' );
+		$result = $GLOBALS['_test_wp_transients'][ 'scalyn_gmail_oauth_result_' . self::USER_ID ] ?? null;
+		$this->assertIsArray( $result );
+		$this->assertFalse( $result['success'], 'Expected failure when providers are locked.' );
+	}
+
+	public function test_provider_lock_during_consent_rejected_before_exchange(): void {
+		$this->boot_with_gmail_client();
+		$this->set_valid_oauth_state( 'lock_test_state', 'auth_code_lock', 'pkce_lock' );
+
+		// Lock providers after boot.
+		$GLOBALS['_test_wp_options'][ \Scalyn\MailRelay\Agency\AgencyRepository::OPTION ] = array(
+			'managed'   => true,
+			'smtp'      => true,
+			'providers' => true,
+			'critical'  => true,
+		);
+		$GLOBALS['_test_current_user_can'] = array( Capabilities::MANAGE_MAIL => true );
+		$GLOBALS['_test_gmail_oauth_http_calls'] = array();
+
+		try {
+			( new AdminMenu() )->handle_providers_load();
+			$this->fail( 'Expected WpRedirectException after locked callback.' );
+		} catch ( WpRedirectException $e ) {}
+
+		$this->assertCount( 0, $GLOBALS['_test_gmail_oauth_http_calls'], 'Exchange code must not be called when providers are locked.' );
+		$result = $GLOBALS['_test_wp_transients'][ 'scalyn_gmail_oauth_result_' . self::USER_ID ] ?? null;
+		$this->assertIsArray( $result );
+		$this->assertFalse( $result['success'] );
+	}
+
+	// -------------------------------------------------------------------------
+	// Finding 9 — State transient consumption semantics
+	// -------------------------------------------------------------------------
+
+	public function test_state_mismatch_leaves_pending_flow_intact(): void {
+		$key                                       = 'scalyn_gmail_oauth_' . self::USER_ID;
+		$GLOBALS['_test_wp_transients'][ $key ]   = array( 'state' => 'correct_state', 'verifier' => 'pkce_v' );
+		$_GET['code']                              = 'auth_code';
+		$_GET['state']                             = 'wrong_state'; // Mismatch.
+
+		try {
+			( new AdminMenu() )->handle_providers_load();
+		} catch ( WpRedirectException $e ) {}
+
+		// The original pending transient must still be present.
+		$this->assertArrayHasKey( $key, $GLOBALS['_test_wp_transients'], 'State mismatch must not consume the pending flow transient.' );
+		$this->assertSame( 'correct_state', $GLOBALS['_test_wp_transients'][ $key ]['state'] ?? '' );
+	}
+
+	public function test_error_param_still_consumes_transient(): void {
+		$key                                       = 'scalyn_gmail_oauth_' . self::USER_ID;
+		$GLOBALS['_test_wp_transients'][ $key ]   = array( 'state' => 's', 'verifier' => 'v' );
+		$_GET['error']                             = 'access_denied';
+		$_GET['state']                             = 's';
+
+		try {
+			( new AdminMenu() )->handle_providers_load();
+		} catch ( WpRedirectException $e ) {}
+
+		$this->assertArrayNotHasKey( $key, $GLOBALS['_test_wp_transients'], 'Error param must consume the pending flow transient.' );
+	}
+
+	public function test_state_matched_then_consumed(): void {
+		$this->boot_with_gmail_client();
+		$state = 'match_state_123';
+		$key   = 'scalyn_gmail_oauth_' . self::USER_ID;
+		$GLOBALS['_test_wp_transients'][ $key ] = array( 'state' => $state, 'verifier' => 'pkce_v' );
+		$_GET['code']  = 'auth_code_matched';
+		$_GET['state'] = $state;
+
+		$GLOBALS['_test_gmail_oauth_http_calls']    = array();
+		$GLOBALS['_test_gmail_oauth_http_response'] = array(
+			'response' => array( 'code' => 200 ),
+			'body'     => json_encode( array(
+				'access_token'  => 'ya29.synthetic_access',
+				'refresh_token' => '1//synthetic_refresh',
+				'expires_in'    => 3600,
+			) ),
+		);
+
+		try {
+			( new AdminMenu() )->handle_providers_load();
+		} catch ( WpRedirectException $e ) {}
+
+		// The transient must have been consumed after a successful state match.
+		$this->assertArrayNotHasKey( $key, $GLOBALS['_test_wp_transients'], 'Matched state must consume the transient.' );
+	}
+
+	// -------------------------------------------------------------------------
+	// Finding 9 (additional) — error param with wrong state must not consume the
+	// pending flow. A CSRF request with error=access_denied and a spoofed state
+	// must leave the legitimate transient intact.
+	// -------------------------------------------------------------------------
+
+	public function test_error_param_with_wrong_state_does_not_consume_pending_transient(): void {
+		$key                                       = 'scalyn_gmail_oauth_' . self::USER_ID;
+		$GLOBALS['_test_wp_transients'][ $key ]   = array( 'state' => 'correct_state', 'verifier' => 'v' );
+		$_GET['error']                             = 'access_denied';
+		$_GET['state']                             = 'spoofed_state'; // Does NOT match.
+
+		try {
+			( new AdminMenu() )->handle_providers_load();
+		} catch ( WpRedirectException $e ) {}
+
+		// The error path runs (failure result is set), but the transient must NOT be consumed
+		// because the state didn't match — the legitimate pending flow must survive.
+		$this->assertArrayHasKey( $key, $GLOBALS['_test_wp_transients'],
+			'Error param with wrong state must not consume the pending flow transient.' );
+		$this->assertSame( 'correct_state', $GLOBALS['_test_wp_transients'][ $key ]['state'] ?? '' );
+
+		// The result transient must still report failure (the error path ran).
+		$result = $GLOBALS['_test_wp_transients'][ 'scalyn_gmail_oauth_result_' . self::USER_ID ] ?? null;
+		$this->assertIsArray( $result );
+		$this->assertFalse( $result['success'] );
+	}
+
+	public function test_error_param_with_correct_state_still_consumes_transient(): void {
+		$key                                       = 'scalyn_gmail_oauth_' . self::USER_ID;
+		$GLOBALS['_test_wp_transients'][ $key ]   = array( 'state' => 'correct_state', 'verifier' => 'v' );
+		$_GET['error']                             = 'access_denied';
+		$_GET['state']                             = 'correct_state'; // Matches.
+
+		try {
+			( new AdminMenu() )->handle_providers_load();
+		} catch ( WpRedirectException $e ) {}
+
+		// State matched → legitimate error return from Google → consume transient.
+		$this->assertArrayNotHasKey( $key, $GLOBALS['_test_wp_transients'],
+			'Error param with matching state must consume the transient (legitimate denial).' );
+	}
+
+	// -------------------------------------------------------------------------
+	// Item 1 — Missing generation binding: unbound pending flows are rejected
+	// -------------------------------------------------------------------------
+
+	/**
+	 * A state transient that carries no nonce (pre-nonce code path, upgrade scenario)
+	 * must be rejected before any HTTP call is made to Google.
+	 */
+	public function test_callback_with_unbound_nonce_is_rejected(): void {
+		// Boot plugin so the container is available for the nonce check.
+		$this->boot_with_gmail_client();
+
+		// Plant a state transient WITHOUT a nonce — simulates a pending flow started
+		// by an older code version that did not store a generation nonce.
+		$key                                     = 'scalyn_gmail_oauth_' . self::USER_ID;
+		$GLOBALS['_test_wp_transients'][ $key ]  = array( 'state' => 'unbound_state', 'verifier' => 'pkce_v' );
+		$_GET['code']                            = 'auth_code_unbound';
+		$_GET['state']                           = 'unbound_state';
+
+		$GLOBALS['_test_gmail_oauth_http_calls'] = array();
+
+		try {
+			( new AdminMenu() )->handle_providers_load();
+			$this->fail( 'Expected WpRedirectException for unbound nonce.' );
+		} catch ( WpRedirectException $e ) {}
+
+		// Zero HTTP calls — rejected before exchange_code.
+		$this->assertCount( 0, $GLOBALS['_test_gmail_oauth_http_calls'],
+			'Unbound pending flow must not reach exchange_code.' );
+
+		// A failure result must be set.
+		$result = $GLOBALS['_test_wp_transients'][ 'scalyn_gmail_oauth_result_' . self::USER_ID ] ?? null;
+		$this->assertIsArray( $result );
+		$this->assertFalse( $result['success'], 'Unbound flow must yield a failure result.' );
+	}
+
+	// -------------------------------------------------------------------------
+	// Item 2 — Changes during HTTP: write-boundary guard in save_gmail_tokens()
+	// -------------------------------------------------------------------------
+
+	/**
+	 * When another admin disconnects Gmail while the token exchange HTTP call is
+	 * in-flight, the write-boundary guard in save_gmail_tokens() must abort the
+	 * stale write, leave the account disconnected, and produce no success notice.
+	 *
+	 * The side-effect hook fires INSIDE the HTTP stub, simulating a concurrent
+	 * admin action that occurs between the HTTP response arriving and the token
+	 * save executing.
+	 */
+	public function test_callback_tokens_not_persisted_if_disconnect_occurs_during_exchange(): void {
+		$ctx    = $this->boot_with_gmail_client();
+		$cipher = $ctx['cipher'];
+
+		$this->set_valid_oauth_state( 'state_disconnect_race', 'code_disconnect_race', 'verifier_disconnect_race' );
+
+		$GLOBALS['_test_gmail_oauth_http_calls']    = array();
+		$GLOBALS['_test_gmail_oauth_http_response'] = array(
+			'response' => array( 'code' => 200 ),
+			'body'     => json_encode( array(
+				'access_token'  => 'ya29.race_disconnect_access',
+				'refresh_token' => '1//race_disconnect_refresh',
+				'expires_in'    => 3600,
+			) ),
+		);
+
+		// Side effect: another admin disconnects Gmail DURING the HTTP call.
+		// This runs inside wp_safe_remote_post() and rotates the grant_nonce.
+		$GLOBALS['_test_gmail_oauth_http_side_effect'] = static function () use ( $cipher ): void {
+			$GLOBALS['_test_current_user_id'] = 2; // Simulate Admin B.
+			( new SettingsRepository( $cipher ) )->disconnect_gmail();
+			$GLOBALS['_test_current_user_id'] = 1;
+		};
+
+		try {
+			( new AdminMenu() )->handle_providers_load();
+			$this->fail( 'Expected WpRedirectException.' );
+		} catch ( WpRedirectException $e ) {}
+
+		// The HTTP exchange was attempted (1 call to Google).
+		$this->assertCount( 1, $GLOBALS['_test_gmail_oauth_http_calls'],
+			'exchange_code must still have been called — the race guard fires at the write boundary.' );
+
+		// No success notice — save_gmail_tokens() must have returned false due to nonce mismatch.
+		$result = $GLOBALS['_test_wp_transients'][ 'scalyn_gmail_oauth_result_' . self::USER_ID ] ?? null;
+		$this->assertIsArray( $result );
+		$this->assertFalse( $result['success'], 'No success notice after a disconnect-during-exchange race.' );
+
+		// The account must remain disconnected — tokens must NOT have been written.
+		$raw = $GLOBALS['_test_wp_options'][ SettingsRepository::OPTION_KEY ]['gmail'] ?? array();
+		$this->assertSame( '', $raw['access_cipher'] ?? '',
+			'access_cipher must be empty after a disconnect-during-exchange race.' );
+		$this->assertSame( '', $raw['refresh_cipher'] ?? '',
+			'refresh_cipher must be empty after a disconnect-during-exchange race.' );
+	}
+
+	public function test_callback_tokens_not_persisted_if_credential_replacement_occurs_during_exchange(): void {
+		$ctx    = $this->boot_with_gmail_client();
+		$cipher = $ctx['cipher'];
+
+		$this->set_valid_oauth_state( 'state_cred_race', 'code_cred_race', 'verifier_cred_race' );
+
+		$GLOBALS['_test_gmail_oauth_http_calls']    = array();
+		$GLOBALS['_test_gmail_oauth_http_response'] = array(
+			'response' => array( 'code' => 200 ),
+			'body'     => json_encode( array(
+				'access_token'  => 'ya29.race_cred_access',
+				'refresh_token' => '1//race_cred_refresh',
+				'expires_in'    => 3600,
+			) ),
+		);
+
+		// Side effect: another admin replaces the credentials DURING the HTTP call.
+		$GLOBALS['_test_gmail_oauth_http_side_effect'] = static function () use ( $cipher ): void {
+			$GLOBALS['_test_current_user_id'] = 2;
+			( new SettingsRepository( $cipher ) )->save_gmail_client(
+				'1234567890-syntheticabc.apps.googleusercontent.com',
+				'GOCSPx-synthetic_test_secret_ok',
+				$cipher
+			);
+			$GLOBALS['_test_current_user_id'] = 1;
+		};
+
+		try {
+			( new AdminMenu() )->handle_providers_load();
+			$this->fail( 'Expected WpRedirectException.' );
+		} catch ( WpRedirectException $e ) {}
+
+		$this->assertCount( 1, $GLOBALS['_test_gmail_oauth_http_calls'],
+			'exchange_code must still have been called — the race guard fires at the write boundary.' );
+
+		$result = $GLOBALS['_test_wp_transients'][ 'scalyn_gmail_oauth_result_' . self::USER_ID ] ?? null;
+		$this->assertIsArray( $result );
+		$this->assertFalse( $result['success'], 'No success notice after credential-replacement-during-exchange race.' );
+
+		// The new credentials must still be intact (not overwritten by Admin A's exchange).
+		$raw = $GLOBALS['_test_wp_options'][ SettingsRepository::OPTION_KEY ]['gmail'] ?? array();
+		$this->assertSame( '', $raw['access_cipher'] ?? '',
+			'No tokens must exist after a credential-replacement race (new credentials have no tokens yet).' );
+	}
+
+	/**
+	 * A provider lock applied by an agency admin DURING the token-exchange HTTP call
+	 * must prevent token storage.
+	 *
+	 * The lock check in save_gmail_tokens() reads the live AgencyRepository policy
+	 * (not a cached value) so it detects the lock even though is_locked() already
+	 * passed at the callback entry point.
+	 */
+	public function test_callback_tokens_not_persisted_if_provider_locked_during_exchange(): void {
+		$this->boot_with_gmail_client();
+		$this->set_valid_oauth_state( 'state_lock_mid', 'code_lock_mid', 'verifier_lock_mid' );
+
+		$GLOBALS['_test_gmail_oauth_http_calls']    = array();
+		$GLOBALS['_test_gmail_oauth_http_response'] = array(
+			'response' => array( 'code' => 200 ),
+			'body'     => json_encode( array(
+				'access_token'  => 'ya29.lock_mid_access',
+				'refresh_token' => '1//lock_mid_refresh',
+				'expires_in'    => 3600,
+			) ),
+		);
+
+		// Side effect: an agency admin applies a provider lock DURING the HTTP exchange.
+		// The save_gmail_tokens() lock check reads the live option store and throws.
+		$GLOBALS['_test_gmail_oauth_http_side_effect'] = static function (): void {
+			$GLOBALS['_test_wp_options'][ \Scalyn\MailRelay\Agency\AgencyRepository::OPTION ] = array(
+				'managed'   => true,
+				'smtp'      => true,
+				'providers' => true,
+				'critical'  => true,
+			);
+			// Downgrade the acting user so the lock applies (non-manager, non-options user).
+			$GLOBALS['_test_current_user_can'] = array( \Scalyn\MailRelay\Core\Capabilities::MANAGE_MAIL => true );
+		};
+
+		try {
+			( new AdminMenu() )->handle_providers_load();
+			$this->fail( 'Expected WpRedirectException.' );
+		} catch ( WpRedirectException $e ) {}
+
+		// The HTTP exchange was attempted (1 call to Google).
+		$this->assertCount( 1, $GLOBALS['_test_gmail_oauth_http_calls'],
+			'exchange_code must still have been called — the lock is detected at the write boundary.' );
+
+		// No success notice — save_gmail_tokens() must have thrown due to provider lock.
+		$result = $GLOBALS['_test_wp_transients'][ 'scalyn_gmail_oauth_result_' . self::USER_ID ] ?? null;
+		$this->assertIsArray( $result );
+		$this->assertFalse( $result['success'], 'No success notice when provider is locked during exchange.' );
+
+		// No tokens must have been written.
+		$raw = $GLOBALS['_test_wp_options'][ SettingsRepository::OPTION_KEY ]['gmail'] ?? array();
+		$this->assertSame( '', $raw['access_cipher'] ?? '',
+			'access_cipher must be empty when provider lock fires during exchange.' );
+	}
+
+	public function test_callback_tokens_not_persisted_if_newer_grant_arrives_during_exchange(): void {
+		$ctx    = $this->boot_with_gmail_client();
+		$cipher = $ctx['cipher'];
+
+		$this->set_valid_oauth_state( 'state_newgrant_race', 'code_newgrant_race', 'verifier_newgrant_race' );
+
+		$GLOBALS['_test_gmail_oauth_http_calls']    = array();
+		$GLOBALS['_test_gmail_oauth_http_response'] = array(
+			'response' => array( 'code' => 200 ),
+			'body'     => json_encode( array(
+				'access_token'  => 'ya29.stale_admin_a_access',
+				'refresh_token' => '1//stale_admin_a_refresh',
+				'expires_in'    => 3600,
+			) ),
+		);
+
+		// Side effect: another admin completes a newer grant DURING the HTTP call.
+		$GLOBALS['_test_gmail_oauth_http_side_effect'] = static function () use ( $cipher ): void {
+			$GLOBALS['_test_current_user_id'] = 2;
+			( new SettingsRepository( $cipher ) )->save_gmail_tokens(
+				'GOCSPx-synthetic_test_secret_ok',
+				'ya29.newer_admin_b_access',
+				'1//newer_admin_b_refresh',
+				time() + 3600,
+				$cipher
+			);
+			$GLOBALS['_test_current_user_id'] = 1;
+		};
+
+		try {
+			( new AdminMenu() )->handle_providers_load();
+			$this->fail( 'Expected WpRedirectException.' );
+		} catch ( WpRedirectException $e ) {}
+
+		$this->assertCount( 1, $GLOBALS['_test_gmail_oauth_http_calls'],
+			'exchange_code must still have been called — the race guard fires at the write boundary.' );
+
+		$result = $GLOBALS['_test_wp_transients'][ 'scalyn_gmail_oauth_result_' . self::USER_ID ] ?? null;
+		$this->assertIsArray( $result );
+		$this->assertFalse( $result['success'], 'No success notice after newer-grant-during-exchange race.' );
+
+		// Admin B's newer grant access token must still be in the store — not overwritten.
+		$raw          = $GLOBALS['_test_wp_options'][ SettingsRepository::OPTION_KEY ]['gmail'] ?? array();
+		$stored_token = $cipher->decrypt( $raw['access_cipher'] ?? '', 'gmail-access' );
+		$this->assertSame( 'ya29.newer_admin_b_access', $stored_token,
+			'Admin B\'s newer access token must not be overwritten by Admin A\'s stale exchange.' );
+	}
+
+	/**
+	 * Sets up the OAuth state transient WITH a grant nonce and $_GET parameters.
+	 */
+	private function set_valid_oauth_state_with_nonce( string $state, string $nonce, string $code = 'auth_code_123', string $verifier = 'pkce_verifier', int $uid = self::USER_ID ): void {
+		$key                                     = 'scalyn_gmail_oauth_' . $uid;
+		$GLOBALS['_test_wp_transients'][ $key ]  = array( 'state' => $state, 'verifier' => $verifier, 'nonce' => $nonce );
+		$_GET['code']                            = $code;
+		$_GET['state']                           = $state;
+	}
+
+	// -------------------------------------------------------------------------
+	// Cross-admin stale callbacks — grant_nonce makes credential changes by one
+	// admin invalidate pending OAuth flows started by another admin.
+	// -------------------------------------------------------------------------
+
+	public function test_cross_admin_callback_rejected_after_other_admin_disconnects(): void {
+		$ctx           = $this->boot_with_gmail_client();
+		$initial_nonce = 'nonce_a1b2c3_initial';
+
+		// Inject a known initial grant_nonce into the option store.
+		$GLOBALS['_test_wp_options'][ SettingsRepository::OPTION_KEY ]['gmail']['grant_nonce'] = $initial_nonce;
+
+		// Admin A (user 1) starts OAuth — stores state transient with the current nonce.
+		$this->set_valid_oauth_state_with_nonce( 'admin_a_state_disconnect', $initial_nonce, 'auth_code_a1', 'verifier_a1', self::USER_ID );
+
+		// Admin B (user 2) disconnects Gmail — rotates the grant_nonce.
+		// disconnect_gmail() only deletes B's own transient (scalyn_gmail_oauth_2),
+		// so A's transient (scalyn_gmail_oauth_1) is still present — the nonce is the guard.
+		$GLOBALS['_test_current_user_id'] = 2;
+		( new SettingsRepository( $ctx['cipher'] ) )->disconnect_gmail();
+
+		// Admin A's callback arrives with the stale nonce.
+		$GLOBALS['_test_current_user_id'] = self::USER_ID;
+		$GLOBALS['_test_gmail_oauth_http_calls'] = array();
+
+		try {
+			( new AdminMenu() )->handle_providers_load();
+			$this->fail( 'Expected WpRedirectException.' );
+		} catch ( WpRedirectException $e ) {}
+
+		// Zero HTTP calls — rejected before exchange_code.
+		$this->assertCount( 0, $GLOBALS['_test_gmail_oauth_http_calls'],
+			'Cross-admin disconnect must reject stale callback before exchange_code.' );
+		$result = $GLOBALS['_test_wp_transients'][ 'scalyn_gmail_oauth_result_' . self::USER_ID ] ?? null;
+		$this->assertIsArray( $result );
+		$this->assertFalse( $result['success'], 'Cross-admin disconnect must yield failure result.' );
+	}
+
+	public function test_cross_admin_callback_rejected_after_credential_replacement(): void {
+		$ctx           = $this->boot_with_gmail_client();
+		$initial_nonce = 'nonce_cred_replace_01';
+
+		$GLOBALS['_test_wp_options'][ SettingsRepository::OPTION_KEY ]['gmail']['grant_nonce'] = $initial_nonce;
+
+		// Admin A starts OAuth with the current nonce.
+		$this->set_valid_oauth_state_with_nonce( 'admin_a_state_cred_replace', $initial_nonce, 'auth_code_a2', 'verifier_a2', self::USER_ID );
+
+		// Admin B replaces credentials — save_gmail_client() rotates the nonce.
+		$GLOBALS['_test_current_user_id'] = 2;
+		( new SettingsRepository( $ctx['cipher'] ) )->save_gmail_client(
+			'1234567890-syntheticabc.apps.googleusercontent.com',
+			'GOCSPx-synthetic_test_secret_ok',
+			$ctx['cipher']
+		);
+
+		// Admin A's callback arrives with the stale nonce.
+		$GLOBALS['_test_current_user_id'] = self::USER_ID;
+		$GLOBALS['_test_gmail_oauth_http_calls'] = array();
+
+		try {
+			( new AdminMenu() )->handle_providers_load();
+			$this->fail( 'Expected WpRedirectException.' );
+		} catch ( WpRedirectException $e ) {}
+
+		$this->assertCount( 0, $GLOBALS['_test_gmail_oauth_http_calls'],
+			'Credential replacement must reject stale cross-admin callback before exchange_code.' );
+		$result = $GLOBALS['_test_wp_transients'][ 'scalyn_gmail_oauth_result_' . self::USER_ID ] ?? null;
+		$this->assertIsArray( $result );
+		$this->assertFalse( $result['success'], 'Credential replacement must yield failure result for stale callback.' );
+	}
+
+	public function test_cross_admin_callback_rejected_after_newer_grant(): void {
+		$ctx           = $this->boot_with_gmail_client();
+		$initial_nonce = 'nonce_newer_grant_01';
+
+		$GLOBALS['_test_wp_options'][ SettingsRepository::OPTION_KEY ]['gmail']['grant_nonce'] = $initial_nonce;
+
+		// Admin A starts OAuth with the current nonce.
+		$this->set_valid_oauth_state_with_nonce( 'admin_a_state_newer_grant', $initial_nonce, 'auth_code_a3', 'verifier_a3', self::USER_ID );
+
+		// Admin B completes a newer grant via save_gmail_tokens() — rotates the nonce.
+		$GLOBALS['_test_current_user_id'] = 2;
+		( new SettingsRepository( $ctx['cipher'] ) )->save_gmail_tokens(
+			'GOCSPx-synthetic_test_secret_ok',
+			'ya29.access_token_grant_b',
+			'1//refresh_token_grant_b',
+			time() + 3600,
+			$ctx['cipher']
+		);
+
+		// Admin A's callback arrives with the stale nonce.
+		$GLOBALS['_test_current_user_id'] = self::USER_ID;
+		$GLOBALS['_test_gmail_oauth_http_calls'] = array();
+
+		try {
+			( new AdminMenu() )->handle_providers_load();
+			$this->fail( 'Expected WpRedirectException.' );
+		} catch ( WpRedirectException $e ) {}
+
+		$this->assertCount( 0, $GLOBALS['_test_gmail_oauth_http_calls'],
+			'Newer grant by another admin must reject stale callback before exchange_code.' );
+		$result = $GLOBALS['_test_wp_transients'][ 'scalyn_gmail_oauth_result_' . self::USER_ID ] ?? null;
+		$this->assertIsArray( $result );
+		$this->assertFalse( $result['success'], 'Newer grant must yield failure result for stale callback.' );
+	}
+
+	public function test_newer_connection_stays_intact_after_stale_callback_rejected(): void {
+		$ctx           = $this->boot_with_gmail_client();
+		$initial_nonce = 'nonce_intact_check_01';
+
+		$GLOBALS['_test_wp_options'][ SettingsRepository::OPTION_KEY ]['gmail']['grant_nonce'] = $initial_nonce;
+
+		// Admin A starts OAuth with the current nonce.
+		$this->set_valid_oauth_state_with_nonce( 'admin_a_state_intact', $initial_nonce, 'auth_code_a4', 'verifier_a4', self::USER_ID );
+
+		// Admin B completes a newer grant — tokens from B stored in option.
+		$GLOBALS['_test_current_user_id'] = 2;
+		$settings_b = new SettingsRepository( $ctx['cipher'] );
+		$settings_b->save_gmail_tokens(
+			'GOCSPx-synthetic_test_secret_ok',
+			'ya29.access_token_from_admin_b',
+			'1//refresh_token_from_admin_b',
+			time() + 3600,
+			$ctx['cipher']
+		);
+
+		// Record Admin B's access_cipher before Admin A's rejected callback.
+		$stored_after_grant_b = $GLOBALS['_test_wp_options'][ SettingsRepository::OPTION_KEY ]['gmail'] ?? array();
+		$access_cipher_b      = $stored_after_grant_b['access_cipher'] ?? '';
+		$this->assertNotEmpty( $access_cipher_b, 'Setup: Admin B grant must have stored an access_cipher.' );
+
+		// Admin A's callback arrives with the stale nonce — must be rejected.
+		$GLOBALS['_test_current_user_id'] = self::USER_ID;
+		$GLOBALS['_test_gmail_oauth_http_calls'] = array();
+
+		try {
+			( new AdminMenu() )->handle_providers_load();
+			$this->fail( 'Expected WpRedirectException.' );
+		} catch ( WpRedirectException $e ) {}
+
+		// Zero HTTP calls — exchange_code not invoked.
+		$this->assertCount( 0, $GLOBALS['_test_gmail_oauth_http_calls'],
+			'Stale callback must not reach exchange_code.' );
+
+		// Admin B's access_cipher must be unchanged — no token overwrite.
+		$stored_after_rejected = $GLOBALS['_test_wp_options'][ SettingsRepository::OPTION_KEY ]['gmail'] ?? array();
+		$this->assertSame(
+			$access_cipher_b,
+			$stored_after_rejected['access_cipher'] ?? '',
+			'Admin B\'s access token must not be overwritten by the rejected stale callback.'
+		);
+	}
+
+	// -------------------------------------------------------------------------
+	// Stale callback after disconnect — disconnect_gmail() must clear the state
+	// transient so an in-flight callback cannot re-connect after disconnect.
+	// -------------------------------------------------------------------------
+
+	public function test_callback_after_disconnect_is_rejected(): void {
+		// Boot plugin with Gmail credentials.
+		$ctx = $this->boot_with_gmail_client();
+
+		// Set up a valid pending OAuth state.
+		$key   = 'scalyn_gmail_oauth_' . self::USER_ID;
+		$state = 'pre_disconnect_state';
+		$GLOBALS['_test_wp_transients'][ $key ] = array( 'state' => $state, 'verifier' => 'pkce_v' );
+
+		// Disconnect — must clear the pending OAuth state transient.
+		$ctx['settings']->disconnect_gmail();
+
+		// The pending flow transient must be gone after disconnect.
+		$this->assertArrayNotHasKey( $key, $GLOBALS['_test_wp_transients'],
+			'disconnect_gmail() must delete the pending OAuth state transient.' );
+
+		// A callback arriving with the old state must now be rejected (transient is gone).
+		$_GET['code']  = 'auth_code_from_before_disconnect';
+		$_GET['state'] = $state;
+
+		$GLOBALS['_test_gmail_oauth_http_calls'] = array();
+
+		try {
+			( new AdminMenu() )->handle_providers_load();
+			$this->fail( 'Expected WpRedirectException after rejected callback.' );
+		} catch ( WpRedirectException $e ) {}
+
+		// No token exchange must have occurred (transient was gone — state invalid).
+		$this->assertCount( 0, $GLOBALS['_test_gmail_oauth_http_calls'],
+			'exchange_code must not be called when the pending flow was cleared by disconnect.' );
+		$result = $GLOBALS['_test_wp_transients'][ 'scalyn_gmail_oauth_result_' . self::USER_ID ] ?? null;
+		$this->assertIsArray( $result );
+		$this->assertFalse( $result['success'] );
 	}
 
 } // end class GmailOAuthCallbackTest

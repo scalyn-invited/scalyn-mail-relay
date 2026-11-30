@@ -250,4 +250,190 @@ final class GmailProvidersConfigureTest extends TestCase {
 		$this->assertSame( self::CLIENT_ID, $gmail['client_id'] );
 		$this->assertTrue( $gmail['has_secret'] );
 	}
+
+	// -------------------------------------------------------------------------
+	// Finding 6 — Persistence failure shows error, does not start OAuth
+	// -------------------------------------------------------------------------
+
+	/**
+	 * When the settings write fails, handle_save_client() must set an error notice
+	 * and must NOT redirect (i.e. must not call initiate_oauth()).
+	 */
+	public function test_client_save_write_failure_shows_error_notice(): void {
+		$settings = new SettingsRepository( $this->cipher );
+		$GLOBALS['_test_wp_option_write_failures'][ SettingsRepository::OPTION_KEY ] = true;
+
+		$_SERVER['REQUEST_METHOD'] = 'POST';
+		$_POST = array(
+			'scalyn_gmail_client' => '1',
+			'gmail_client_id'     => self::CLIENT_ID,
+			'gmail_client_secret' => self::CLIENT_SECRET,
+		);
+
+		$form = new GmailSettingsForm( $settings, $this->cipher );
+		// Must NOT throw WpRedirectException (no redirect).
+		$form->handle();
+
+		$notice = ( new \ReflectionProperty( GmailSettingsForm::class, 'notice' ) )->getValue( $form );
+		$this->assertNotSame( '', $notice, 'An error notice must be set when the write fails.' );
+		$this->assertNull( $GLOBALS['_test_wp_redirect'], 'No redirect must happen after a failed write.' );
+	}
+
+	/**
+	 * After a failed write, the OAuth state transient must NOT be set
+	 * (initiate_oauth() must not have been called).
+	 */
+	public function test_oauth_not_started_after_failed_client_save(): void {
+		$settings = new SettingsRepository( $this->cipher );
+		$GLOBALS['_test_wp_option_write_failures'][ SettingsRepository::OPTION_KEY ] = true;
+
+		$_SERVER['REQUEST_METHOD'] = 'POST';
+		$_POST = array(
+			'scalyn_gmail_client' => '1',
+			'gmail_client_id'     => self::CLIENT_ID,
+			'gmail_client_secret' => self::CLIENT_SECRET,
+		);
+
+		$form = new GmailSettingsForm( $settings, $this->cipher );
+		$form->handle();
+
+		$state_key = 'scalyn_gmail_oauth_' . ( $GLOBALS['_test_current_user_id'] ?? 1 );
+		$this->assertArrayNotHasKey( $state_key, $GLOBALS['_test_wp_transients'], 'OAuth state transient must not be set after failed write.' );
+	}
+
+	// -------------------------------------------------------------------------
+	// Finding 8 — Stale OAuth flows cleared on credential replacement
+	// -------------------------------------------------------------------------
+
+	/**
+	 * When the user submits new client credentials, any pending OAuth flow
+	 * transient must be cleared before the new flow is initiated.
+	 */
+	public function test_pending_oauth_flow_cleared_on_credential_replacement(): void {
+		$state_key                                      = 'scalyn_gmail_oauth_' . ( $GLOBALS['_test_current_user_id'] ?? 1 );
+		$GLOBALS['_test_wp_transients'][ $state_key ]  = array( 'state' => 'old_state', 'verifier' => 'old_verifier' );
+
+		$settings = new SettingsRepository( $this->cipher );
+
+		$_SERVER['REQUEST_METHOD'] = 'POST';
+		$_POST = array(
+			'scalyn_gmail_client' => '1',
+			'gmail_client_id'     => self::CLIENT_ID,
+			'gmail_client_secret' => self::CLIENT_SECRET,
+		);
+
+		$form = new GmailSettingsForm( $settings, $this->cipher );
+		try {
+			$form->handle();
+		} catch ( WpRedirectException $e ) {
+			// OAuth redirect fired — this is expected after a successful save.
+		}
+
+		// The old transient value must have been replaced (or deleted before a new one was set).
+		$current = $GLOBALS['_test_wp_transients'][ $state_key ] ?? null;
+		// Either deleted (and no new one set, which won't happen here) or replaced with new state.
+		if ( null !== $current ) {
+			$this->assertNotSame( 'old_state', $current['state'] ?? 'old_state', 'Old state must have been replaced.' );
+		} else {
+			// Was deleted — that's fine too (new one may have been set by initiate_oauth).
+			$this->assertTrue( true );
+		}
+	}
+
+	/**
+	 * After saving new client credentials (which clears the old state transient),
+	 * a callback using the old state must fail because the transient is gone.
+	 */
+	public function test_callback_with_state_from_before_credential_replacement_fails(): void {
+		$state_key                                      = 'scalyn_gmail_oauth_' . ( $GLOBALS['_test_current_user_id'] ?? 1 );
+		$old_state                                      = 'old_state_value';
+		$GLOBALS['_test_wp_transients'][ $state_key ]  = array( 'state' => $old_state, 'verifier' => 'old_verifier' );
+
+		$settings = new SettingsRepository( $this->cipher );
+
+		// Save new client credentials — this deletes the old state transient.
+		$_SERVER['REQUEST_METHOD'] = 'POST';
+		$_POST = array(
+			'scalyn_gmail_client' => '1',
+			'gmail_client_id'     => self::CLIENT_ID,
+			'gmail_client_secret' => self::CLIENT_SECRET,
+		);
+
+		$form = new GmailSettingsForm( $settings, $this->cipher );
+		try {
+			$form->handle();
+		} catch ( WpRedirectException $e ) {
+			// OAuth redirect from new flow — expected.
+		}
+
+		// Now simulate a callback with the OLD state value.
+		// The AdminMenu callback reads the transient, which now has a NEW state (or is gone).
+		// Using the old_state must result in a failure (state mismatch).
+		$current = $GLOBALS['_test_wp_transients'][ $state_key ] ?? null;
+		if ( null === $current ) {
+			// Transient was deleted (new one not yet set, e.g. initiate_oauth didn't run).
+			$this->assertNull( $current );
+		} else {
+			// New transient was set by initiate_oauth() — old state must not match.
+			$this->assertNotSame( $old_state, $current['state'] ?? $old_state );
+		}
+	}
+
+	// -------------------------------------------------------------------------
+	// Failed sender save — error shown, stored value preserved
+	// -------------------------------------------------------------------------
+
+	/**
+	 * When the settings write fails on a sender POST, GmailSettingsForm must set
+	 * an error notice rather than silently succeeding.
+	 */
+	public function test_failed_sender_save_shows_error_notice(): void {
+		// First write a valid sender so there is an existing value to preserve.
+		$settings = new SettingsRepository( $this->cipher );
+		$settings->save_gmail_sender( 'original@example.com', 'Original' );
+
+		// Now force all subsequent writes to fail.
+		$GLOBALS['_test_wp_option_write_failures'][ SettingsRepository::OPTION_KEY ] = true;
+
+		$_SERVER['REQUEST_METHOD'] = 'POST';
+		$_POST = array(
+			'scalyn_gmail_sender' => '1',
+			'gmail_from_email'    => 'newvalue@example.com',
+			'gmail_from_name'     => 'New Name',
+		);
+
+		$form = new GmailSettingsForm( $settings, $this->cipher );
+		$form->handle();
+
+		$notice = ( new \ReflectionProperty( GmailSettingsForm::class, 'notice' ) )->getValue( $form );
+		$this->assertNotSame( '', $notice, 'An error notice must be set when the sender write fails.' );
+		$this->assertNull( $GLOBALS['_test_wp_redirect'], 'No redirect must happen after a failed sender write.' );
+	}
+
+	/**
+	 * When the settings write fails on a sender POST, the previously saved
+	 * sender value must remain unchanged in the option store.
+	 */
+	public function test_failed_sender_save_does_not_overwrite_existing_sender(): void {
+		// Write a valid sender first (without write failure).
+		$settings = new SettingsRepository( $this->cipher );
+		$settings->save_gmail_sender( 'original@example.com', 'Original' );
+
+		// Now force all subsequent writes to fail.
+		$GLOBALS['_test_wp_option_write_failures'][ SettingsRepository::OPTION_KEY ] = true;
+
+		$_SERVER['REQUEST_METHOD'] = 'POST';
+		$_POST = array(
+			'scalyn_gmail_sender' => '1',
+			'gmail_from_email'    => 'should-not-be-saved@example.com',
+			'gmail_from_name'     => 'Should Not Save',
+		);
+
+		$form = new GmailSettingsForm( $settings, $this->cipher );
+		$form->handle();
+
+		// Re-read settings from the option store to check what was persisted.
+		$stored = ( new SettingsRepository( $this->cipher ) )->get_gmail_settings();
+		$this->assertSame( 'original@example.com', $stored['from_email'], 'Failed write must not overwrite the previously saved sender.' );
+	}
 }

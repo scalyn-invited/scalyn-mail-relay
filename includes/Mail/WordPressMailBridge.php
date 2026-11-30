@@ -44,7 +44,7 @@ final class WordPressMailBridge {
 	 * @return mixed Null for core mail; otherwise acknowledgement or opted-in durable ownership.
 	 */
 	public function maybe_send( mixed $pre, mixed $atts ): mixed {
-		if ( null !== $pre || ( ! $this->recovery?->enabled() && true !== ( new RoutingRepository() )->policy()['enabled'] && ! in_array( $this->settings->get_active_provider_id(), array( 'smtp', 'sendgrid', 'postmark', 'smtp2go', 'brevo' ), true ) ) ) {
+		if ( null !== $pre || ( ! $this->recovery?->enabled() && true !== ( new RoutingRepository() )->policy()['enabled'] && ! in_array( $this->settings->get_active_provider_id(), array( 'smtp', 'sendgrid', 'postmark', 'smtp2go', 'brevo', 'gmail' ), true ) ) ) {
 			return $pre;
 		}
 		$native_smtp = ! $this->recovery?->enabled() && true !== ( new RoutingRepository() )->policy()['enabled'] && 'smtp' === $this->settings->get_active_provider_id();
@@ -161,6 +161,7 @@ final class WordPressMailBridge {
 			'postmark' => $this->settings->get_postmark_settings(),
 			'smtp2go' => $this->settings->get_smtp2go_settings(),
 			'brevo' => $this->settings->get_brevo_settings(),
+			'gmail' => $this->settings->get_gmail_settings(),
 			default => $this->settings->get_sendgrid_settings(),
 		};
 		$from_email   = $target['from'] ?? $config['from_email'];

@@ -666,7 +666,7 @@ final class SettingsRepository {
 				$refreshed    = ( new \Scalyn\MailRelay\Providers\Gmail\OAuthClient() )->refresh_access_token( $client_id, $client_secret, $refresh_token );
 				$access_token = $refreshed['access_token'];
 				$new_expiry   = time() + (int) $refreshed['expires_in'];
-				$this->save_gmail_tokens( $client_secret, $access_token, $refresh_token, $new_expiry, $cipher );
+				$this->save_refreshed_access_token( $access_token, $new_expiry, $cipher );
 				$expires_at = $new_expiry;
 			} catch ( \Throwable $error ) {
 				// Refresh failed; proceed with the existing (expired) token and let the
@@ -698,6 +698,20 @@ final class SettingsRepository {
 	 * @return bool Whether the settings were persisted.
 	 * @throws \InvalidArgumentException When client credentials are invalid.
 	 */
+	/**
+	 * Returns the current Gmail grant nonce, reading directly from the option store.
+	 *
+	 * Reading from the option store (not $this->data) ensures cross-admin credential
+	 * changes — a disconnect or new grant by another admin — are detected even when
+	 * this instance was constructed before those changes were persisted.
+	 *
+	 * @return string Hex string; empty string if none has been set yet.
+	 */
+	public function get_gmail_grant_nonce(): string {
+		$stored = get_option( self::OPTION_KEY, array() );
+		return is_string( $stored['gmail']['grant_nonce'] ?? null ) ? $stored['gmail']['grant_nonce'] : '';
+	}
+
 	public function save_gmail_client( string $client_id, #[\SensitiveParameter] string $client_secret, CredentialCipher $cipher ): bool {
 		\Scalyn\MailRelay\Agency\ManagedAccess::assert_unlocked( 'providers' );
 		if ( ! preg_match( '/^[A-Za-z0-9._-]{10,200}\.apps\.googleusercontent\.com$/D', $client_id ) ) {
@@ -716,6 +730,7 @@ final class SettingsRepository {
 			'access_cipher'  => '',
 			'refresh_cipher' => '',
 			'expires_at'     => 0,
+			'grant_nonce'    => bin2hex( random_bytes( 8 ) ),
 			'from_email'     => is_string( $old['from_email'] ?? null ) ? $old['from_email'] : '',
 			'from_name'      => is_string( $old['from_name'] ?? null ) ? $old['from_name'] : '',
 		);
@@ -762,11 +777,16 @@ final class SettingsRepository {
 	/**
 	 * Saves encrypted Gmail OAuth tokens after a successful authorization exchange.
 	 *
-	 * @param string           $client_secret  Client secret for re-encryption key-binding.
-	 * @param string           $access_token   New access token from Google.
-	 * @param string           $refresh_token  New or existing refresh token.
-	 * @param int              $expires_at     Unix timestamp when the access token expires.
-	 * @param CredentialCipher $cipher         Credential protection service.
+	 * @param string           $client_secret   Client secret for re-encryption key-binding.
+	 * @param string           $access_token    New access token from Google.
+	 * @param string           $refresh_token   New or existing refresh token.
+	 * @param int              $expires_at      Unix timestamp when the access token expires.
+	 * @param CredentialCipher $cipher          Credential protection service.
+	 * @param string           $expected_nonce  When non-empty, the grant nonce is re-read from the
+	 *                                           option store just before the write. If it has rotated
+	 *                                           (another admin disconnected, replaced credentials, or
+	 *                                           completed a newer grant during the HTTP exchange), the
+	 *                                           write is aborted and false is returned.
 	 * @return bool Whether the settings were persisted.
 	 * @throws \RuntimeException When encryption fails or no client credentials exist.
 	 */
@@ -775,8 +795,13 @@ final class SettingsRepository {
 		#[\SensitiveParameter] string $access_token,
 		#[\SensitiveParameter] string $refresh_token,
 		int $expires_at,
-		CredentialCipher $cipher
+		CredentialCipher $cipher,
+		string $expected_nonce = ''
 	): bool {
+		// Provider lock guard: same live read used by save_gmail_client, save_gmail_sender, and
+		// disconnect_gmail. Checked here rather than only at the callback entry so a lock applied
+		// during the Google token exchange HTTP call also prevents storage.
+		\Scalyn\MailRelay\Agency\ManagedAccess::assert_unlocked( 'providers' );
 		$config = $this->data['gmail'] ?? array();
 		if ( empty( $config['client_id'] ) ) {
 			throw new \RuntimeException( 'No Gmail client credentials found. Save client credentials before storing tokens.' );
@@ -787,6 +812,18 @@ final class SettingsRepository {
 		if ( '' === $old_secret ) {
 			throw new \RuntimeException( 'Gmail client secret is missing. Save client credentials first.' );
 		}
+
+		// Write-boundary nonce guard: re-read the option store to detect credential changes
+		// (disconnect, replacement, or a newer grant) that occurred during the HTTP token exchange.
+		// Checked here, not only at the callback entry, so races that complete between the
+		// entry-point check and this write are also caught.
+		if ( '' !== $expected_nonce ) {
+			$persisted = get_option( self::OPTION_KEY, array() );
+			if ( (string) ( $persisted['gmail']['grant_nonce'] ?? '' ) !== $expected_nonce ) {
+				return false; // Credential state changed during token exchange — abort stale write.
+			}
+		}
+
 		$access_cipher  = $cipher->encrypt( $access_token, 'gmail-access' );
 		$refresh_cipher = $cipher->encrypt( $refresh_token, 'gmail-refresh' );
 		$next           = $before;
@@ -796,6 +833,7 @@ final class SettingsRepository {
 				'access_cipher'  => $access_cipher,
 				'refresh_cipher' => $refresh_cipher,
 				'expires_at'     => $expires_at,
+				'grant_nonce'    => bin2hex( random_bytes( 8 ) ),
 			)
 		);
 		if ( 'gmail' === $this->get_active_provider_id() ) {
@@ -809,6 +847,50 @@ final class SettingsRepository {
 		}
 		$this->data = $next;
 		return true;
+	}
+
+	/**
+	 * Persists a refreshed access token without modifying verification state or diagnostics.
+	 *
+	 * Called only by get_gmail_config() on automatic token refresh. This is NOT a new
+	 * authorization grant — only the access token (not refresh token) changes.
+	 *
+	 * @param string           $access_token New access token from Google refresh.
+	 * @param int              $expires_at   Unix timestamp when the new token expires.
+	 * @param CredentialCipher $cipher       Credential protection service.
+	 */
+	private function save_refreshed_access_token(
+		#[\SensitiveParameter] string $access_token,
+		int $expires_at,
+		CredentialCipher $cipher
+	): void {
+		$config = $this->data['gmail'] ?? array();
+		if ( empty( $config['access_cipher'] ) ) {
+			return; // No previous token to update (shouldn't happen, but guard).
+		}
+		// Re-read the persisted option store to guard against a concurrent disconnect or new grant.
+		// A concurrent disconnect clears refresh_cipher; a concurrent grant replaces it.
+		$persisted              = get_option( self::OPTION_KEY, array() );
+		$stored_refresh_cipher  = (string) ( $persisted['gmail']['refresh_cipher'] ?? '' );
+		if ( '' === $stored_refresh_cipher ) {
+			return; // Concurrent disconnect — do not restore a dangling access token.
+		}
+		if ( $stored_refresh_cipher !== ( $config['refresh_cipher'] ?? '' ) ) {
+			return; // Concurrent grant replacement changed the refresh token; abort stale refresh.
+		}
+		$access_cipher = $cipher->encrypt( $access_token, 'gmail-access' );
+		$next          = $this->data;
+		$next['gmail'] = array_merge(
+			$config,
+			array(
+				'access_cipher' => $access_cipher,
+				'expires_at'    => $expires_at,
+			)
+		);
+		if ( $this->persist( $next ) ) {
+			$this->data = $next;
+		}
+		// Failure is silently swallowed — the caller will proceed with the refreshed in-memory token.
 	}
 
 	/**
@@ -871,6 +953,7 @@ final class SettingsRepository {
 				'access_cipher'  => '',
 				'refresh_cipher' => '',
 				'expires_at'     => 0,
+				'grant_nonce'    => bin2hex( random_bytes( 8 ) ),
 			)
 		);
 		if ( 'gmail' === $this->get_active_provider_id() ) {
@@ -883,6 +966,9 @@ final class SettingsRepository {
 			return false;
 		}
 		$this->data = $next;
+		// Invalidate any pending OAuth flow for the current user so a stale callback
+		// arriving after disconnect cannot re-connect without a new authorization.
+		delete_transient( 'scalyn_gmail_oauth_' . get_current_user_id() );
 		try {
 			do_action( HookNames::AUDIT_EVENT, new AuditEvent( 'settings_changed', 'changed', '', array( 'gmail.tokens' ) ) );
 		} catch ( \Throwable $error ) {

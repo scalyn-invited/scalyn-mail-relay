@@ -175,12 +175,40 @@ class GmailProvider implements ProviderInterface {
 			throw new \InvalidArgumentException( 'No recipient addresses provided.' );
 		}
 
+		if ( ! empty( $message->attachments ) ) {
+			throw new \InvalidArgumentException( 'Attachments are not supported by the Gmail adapter.' );
+		}
+
 		$from_email = (string) ( $config['from_email'] ?? '' );
 		$from_name  = (string) ( $config['from_name'] ?? '' );
+
+		$extra_headers = array();
+		foreach ( $message->headers as $hdr ) {
+			if ( ! is_string( $hdr ) || '' === trim( $hdr ) ) {
+				continue;
+			}
+			if ( preg_match( '/[\r\n\x00]/', $hdr ) ) {
+				throw new \InvalidArgumentException( 'A message header contains invalid characters.' );
+			}
+			if ( ! preg_match( '/^([A-Za-z][A-Za-z0-9-]*):[ \t]*(.+)$/D', $hdr, $parts ) ) {
+				throw new \InvalidArgumentException( 'A message header is malformed.' );
+			}
+			$name  = strtolower( $parts[1] );
+			$value = trim( $parts[2] );
+			if ( in_array( $name, array( 'cc', 'bcc', 'reply-to' ), true ) ) {
+				$extra_headers[] = ucwords( $parts[1], '-' ) . ': ' . $value;
+			} else {
+				// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Exception message; never rendered as HTML. Header name is regex-validated above.
+				throw new \InvalidArgumentException( 'Unsupported message header for the Gmail adapter: ' . $parts[1] );
+			}
+		}
 
 		$to_addresses = array();
 		foreach ( $message->to as $recipient ) {
 			$addr = trim( (string) $recipient );
+			if ( preg_match( '/[\r\n\x00]/', $addr ) ) {
+				throw new \InvalidArgumentException( 'One or more recipient addresses contain invalid characters.' );
+			}
 			if ( '' === $addr || ! filter_var( $this->extract_email( $addr ), FILTER_VALIDATE_EMAIL ) ) {
 				throw new \InvalidArgumentException( 'One or more recipient addresses are not valid.' );
 			}
@@ -203,6 +231,9 @@ class GmailProvider implements ProviderInterface {
 		$headers .= 'Content-Type: ' . $mime_type . '; charset=UTF-8' . $crlf;
 		$headers .= 'Content-Transfer-Encoding: base64' . $crlf;
 		$headers .= 'X-Scalyn-UUID: ' . $message->uuid . $crlf;
+		foreach ( $extra_headers as $extra ) {
+			$headers .= $extra . $crlf;
+		}
 
 		// phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode -- RFC 2045 body encoding.
 		$raw = $headers . $crlf . chunk_split( base64_encode( $message->body ), 76, $crlf );
