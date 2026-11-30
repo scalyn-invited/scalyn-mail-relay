@@ -51,7 +51,10 @@ $newest_url = add_query_arg( $filters, $clear_url );
 					<td><?php echo esc_html( $row['source'] ); ?></td>
 					<td><?php if ( '' !== $row['correlation_id'] ) : ?>
 						<a href="<?php echo esc_url( add_query_arg( 'correlation_id', $row['correlation_id'], $clear_url ) ); ?>"><span class="screen-reader-text"><?php esc_html_e( 'Show related audit events:', 'scalyn-mail-relay' ); ?> </span><code><?php echo esc_html( $row['correlation_id'] ); ?></code></a>
-					<?php else : ?>&mdash;<?php endif; ?></td>
+						<?php
+					else :
+						?>
+						&mdash;<?php endif; ?></td>
 					<td>
 					<?php if ( ! empty( $row['access'] ) ) : ?>
 						<?php echo esc_html( sprintf( /* translators: 1: WordPress user ID, 2: plugin access profile. */ __( 'User #%1$d: %2$s', 'scalyn-mail-relay' ), $row['access']['user_id'], $row['access']['profile'] ) ); ?>

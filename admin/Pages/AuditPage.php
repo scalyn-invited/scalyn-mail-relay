@@ -38,7 +38,7 @@ final class AuditPage {
 			'rows' => array(),
 			'next' => 0,
 		);
-		$labels = array(
+		$labels     = array(
 			'date_from'      => __( 'Date from', 'scalyn-mail-relay' ),
 			'date_to'        => __( 'Date to', 'scalyn-mail-relay' ),
 			'action'         => __( 'Action', 'scalyn-mail-relay' ),
@@ -47,22 +47,26 @@ final class AuditPage {
 			'actor_id'       => __( 'Actor ID', 'scalyn-mail-relay' ),
 			'correlation_id' => __( 'Exact correlation ID', 'scalyn-mail-relay' ),
 		);
-		$options = array(
+		$options    = array(
 			'action'  => AuditFilters::actions(),
 			'outcome' => AuditFilters::outcomes(),
 			'source'  => AuditFilters::sources(),
 		);
-		$values  = array_fill_keys( array_keys( $labels ), '' );
-		$filters = array();
-		$errors  = array();
+		$values     = array_fill_keys( array_keys( $labels ), '' );
+		$filters    = array();
+		$errors     = array();
 		foreach ( $labels as $key => $label ) {
 			// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Capability-protected read-only query.
-			$raw = $_GET[ $key ] ?? '';
-			if ( ! is_string( $raw ) ) {
+			if ( ! isset( $_GET[ $key ] ) ) {
+				continue;
+			}
+			// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only filter; reject non-scalar input.
+			if ( ! is_string( $_GET[ $key ] ) ) {
 				$errors[ $key ] = __( 'Enter one value for this field.', 'scalyn-mail-relay' );
 				continue;
 			}
-			$values[ $key ] = trim( wp_unslash( $raw ) );
+			// phpcs:ignore WordPress.Security.NonceVerification.Recommended,WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Strict per-field validation below rejects invalid values rather than silently rewriting them.
+			$values[ $key ] = trim( wp_unslash( $_GET[ $key ] ) );
 			try {
 				$filters += AuditFilters::validate( array( $key => $values[ $key ] ) );
 			} catch ( \InvalidArgumentException $exception ) {

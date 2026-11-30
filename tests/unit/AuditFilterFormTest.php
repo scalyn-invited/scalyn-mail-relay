@@ -19,6 +19,12 @@ final class AuditFilterFormTest extends TestCase {
 		return new DOMXPath( $dom );
 	}
 
+	public function test_active_filter_places_clear_next_to_apply_before_page_size(): void {
+		$x = $this->render( array( 'source' => 'manual' ), array( 'source' => 'manual' ) );
+		$this->assertCount( 1, $x->query( '//button/following-sibling::*[1][self::a and normalize-space()="Clear filters"]/following::select[@name="per_page"]' ) );
+		$this->assertSame( 'Showing events matching: Source: manual', $x->evaluate( 'normalize-space(//p[@class="scalyn-audit-filter-summary"])' ) );
+	}
+
 	public function test_one_explicit_get_form_labels_all_controls_and_resets_cursor(): void {
 		$x = $this->render( array( 'outcome' => 'accepted' ) );
 		$this->assertCount( 1, $x->query( '//form' ) );
@@ -29,7 +35,9 @@ final class AuditFilterFormTest extends TestCase {
 			$this->assertCount( 1, $x->query( "//label[@for='$id' and normalize-space()]" ) );
 		}
 		$this->assertCount( 1, $x->query( '//form//button[@type="submit" and normalize-space()="Apply filters" and not(ancestor::noscript)]' ) );
-		$this->assertCount( 2, $x->query( '//details[summary and not(@open)]//input[@name="actor_id" or @name="correlation_id"]' ) );
+		$this->assertCount( 0, $x->query( '//form//details' ) );
+		$this->assertCount( 1, $x->query( '//div[input[@name="correlation_id"]]/following-sibling::div/button[@type="submit"]' ) );
+		$this->assertCount( 0, $x->query( '//select[@name="per_page"]/../button' ) );
 		$this->assertSame( 'accepted', $x->evaluate( 'string(//select[@name="outcome"]/option[@selected]/@value)' ) );
 		$this->assertSame( '25', $x->evaluate( 'string(//select[@name="per_page"]/option[@selected]/@value)' ) );
 		$this->assertCount( 0, $x->query( '//*[@name="before" or @onchange] | //form//table' ) );
