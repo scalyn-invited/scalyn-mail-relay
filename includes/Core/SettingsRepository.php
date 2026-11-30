@@ -687,18 +687,6 @@ final class SettingsRepository {
 	}
 
 	/**
-	 * Saves the Gmail client credentials (ID and encrypted secret).
-	 *
-	 * Removes any stored OAuth tokens because a changed client ID/secret
-	 * invalidates the existing token grant.
-	 *
-	 * @param string           $client_id     Plain-text OAuth client ID.
-	 * @param string           $client_secret OAuth client secret to encrypt.
-	 * @param CredentialCipher $cipher        Credential protection service.
-	 * @return bool Whether the settings were persisted.
-	 * @throws \InvalidArgumentException When client credentials are invalid.
-	 */
-	/**
 	 * Returns the current Gmail grant nonce, reading directly from the option store.
 	 *
 	 * Reading from the option store (not $this->data) ensures cross-admin credential
@@ -712,6 +700,18 @@ final class SettingsRepository {
 		return is_string( $stored['gmail']['grant_nonce'] ?? null ) ? $stored['gmail']['grant_nonce'] : '';
 	}
 
+	/**
+	 * Saves the Gmail client credentials (ID and encrypted secret).
+	 *
+	 * Removes any stored OAuth tokens because a changed client ID/secret
+	 * invalidates the existing token grant.
+	 *
+	 * @param string           $client_id     Plain-text OAuth client ID.
+	 * @param string           $client_secret OAuth client secret to encrypt.
+	 * @param CredentialCipher $cipher        Credential protection service.
+	 * @return bool Whether the settings were persisted.
+	 * @throws \InvalidArgumentException When client credentials are invalid.
+	 */
 	public function save_gmail_client( string $client_id, #[\SensitiveParameter] string $client_secret, CredentialCipher $cipher ): bool {
 		\Scalyn\MailRelay\Agency\ManagedAccess::assert_unlocked( 'providers' );
 		if ( ! preg_match( '/^[A-Za-z0-9._-]{10,200}\.apps\.googleusercontent\.com$/D', $client_id ) ) {
@@ -870,12 +870,12 @@ final class SettingsRepository {
 		}
 		// Re-read the persisted option store to guard against a concurrent disconnect or new grant.
 		// A concurrent disconnect clears refresh_cipher; a concurrent grant replaces it.
-		$persisted              = get_option( self::OPTION_KEY, array() );
-		$stored_refresh_cipher  = (string) ( $persisted['gmail']['refresh_cipher'] ?? '' );
+		$persisted             = get_option( self::OPTION_KEY, array() );
+		$stored_refresh_cipher = (string) ( $persisted['gmail']['refresh_cipher'] ?? '' );
 		if ( '' === $stored_refresh_cipher ) {
 			return; // Concurrent disconnect — do not restore a dangling access token.
 		}
-		if ( $stored_refresh_cipher !== ( $config['refresh_cipher'] ?? '' ) ) {
+		if ( ( $config['refresh_cipher'] ?? '' ) !== $stored_refresh_cipher ) {
 			return; // Concurrent grant replacement changed the refresh token; abort stale refresh.
 		}
 		$access_cipher = $cipher->encrypt( $access_token, 'gmail-access' );
