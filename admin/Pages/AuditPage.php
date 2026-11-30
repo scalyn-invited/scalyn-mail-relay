@@ -7,6 +7,7 @@
 
 namespace Scalyn\MailRelay\Admin\Pages;
 
+use Scalyn\MailRelay\Audit\AuditFilters;
 use Scalyn\MailRelay\Audit\AuditRepository;
 use Scalyn\MailRelay\Core\Capabilities;
 
@@ -37,9 +38,50 @@ final class AuditPage {
 			'rows' => array(),
 			'next' => 0,
 		);
-		$error      = false;
+		$labels = array(
+			'date_from'      => __( 'Date from', 'scalyn-mail-relay' ),
+			'date_to'        => __( 'Date to', 'scalyn-mail-relay' ),
+			'action'         => __( 'Action', 'scalyn-mail-relay' ),
+			'outcome'        => __( 'Outcome', 'scalyn-mail-relay' ),
+			'source'         => __( 'Source', 'scalyn-mail-relay' ),
+			'actor_id'       => __( 'Actor ID', 'scalyn-mail-relay' ),
+			'correlation_id' => __( 'Exact correlation ID', 'scalyn-mail-relay' ),
+		);
+		$options = array(
+			'action'  => AuditFilters::actions(),
+			'outcome' => AuditFilters::outcomes(),
+			'source'  => AuditFilters::sources(),
+		);
+		$values  = array_fill_keys( array_keys( $labels ), '' );
+		$filters = array();
+		$errors  = array();
+		foreach ( $labels as $key => $label ) {
+			// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Capability-protected read-only query.
+			$raw = $_GET[ $key ] ?? '';
+			if ( ! is_string( $raw ) ) {
+				$errors[ $key ] = __( 'Enter one value for this field.', 'scalyn-mail-relay' );
+				continue;
+			}
+			$values[ $key ] = trim( wp_unslash( $raw ) );
+			try {
+				$filters += AuditFilters::validate( array( $key => $values[ $key ] ) );
+			} catch ( \InvalidArgumentException $exception ) {
+				$errors[ $key ] = match ( $key ) {
+					'date_from', 'date_to' => __( 'Enter a valid date in YYYY-MM-DD format.', 'scalyn-mail-relay' ),
+					'actor_id' => __( 'Enter a positive WordPress user ID.', 'scalyn-mail-relay' ),
+					'correlation_id' => __( 'Enter a complete correlation UUID.', 'scalyn-mail-relay' ),
+					default => __( 'Choose a value from the list.', 'scalyn-mail-relay' ),
+				};
+			}
+		}
+		if ( isset( $filters['date_from'], $filters['date_to'] ) && $filters['date_from'] > $filters['date_to'] ) {
+			$errors['date_to'] = __( 'Date to must be on or after Date from.', 'scalyn-mail-relay' );
+		}
+		$error = false;
 		try {
-			$page = $this->repository->page( $before, $per_page );
+			if ( ! $errors ) {
+				$page = $this->repository->page( $before, $per_page, $filters );
+			}
 		} catch ( \Throwable $exception ) {
 			$error = true;
 		}

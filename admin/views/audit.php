@@ -7,7 +7,8 @@
 
 defined( 'ABSPATH' ) || exit;
 $audit_url  = admin_url( 'admin.php?page=scalyn-mail-relay-audit' );
-$newest_url = add_query_arg( 'per_page', $per_page, $audit_url );
+$clear_url  = add_query_arg( 'per_page', $per_page, $audit_url );
+$newest_url = add_query_arg( $filters, $clear_url );
 ?>
 <div class="wrap scalyn-mail-relay scalyn-audit">
 	<h1><?php esc_html_e( 'Audit History', 'scalyn-mail-relay' ); ?></h1>
@@ -22,18 +23,11 @@ $newest_url = add_query_arg( 'per_page', $per_page, $audit_url );
 	<?php else : ?>
 		<section class="scalyn-card scalyn-history-panel" aria-labelledby="scalyn-audit-records">
 		<div class="scalyn-panel-heading"><h2 id="scalyn-audit-records"><?php esc_html_e( 'Recorded activity', 'scalyn-mail-relay' ); ?></h2>
-		<div class="scalyn-audit-result-controls">
-		<p class="description"><?php echo esc_html( sprintf( /* translators: %d: displayed record count, not a lifetime total. */ __( 'Records on this page: %d', 'scalyn-mail-relay' ), count( $page['rows'] ) ) ); ?></p>
-		<form method="get" action="<?php echo esc_url( admin_url( 'admin.php' ) ); ?>" id="scalyn-audit-page-size-form">
-			<input type="hidden" name="page" value="scalyn-mail-relay-audit" />
-			<label for="scalyn-audit-per-page"><?php esc_html_e( 'Records per page', 'scalyn-mail-relay' ); ?></label>
-			<select id="scalyn-audit-per-page" name="per_page">
-				<?php foreach ( $page_sizes as $size ) : ?>
-					<option value="<?php echo esc_attr( $size ); ?>" <?php selected( $per_page, $size ); ?>><?php echo esc_html( $size ); ?></option>
-				<?php endforeach; ?>
-			</select>
-			<noscript><button type="submit" class="button"><?php esc_html_e( 'Update records', 'scalyn-mail-relay' ); ?></button></noscript>
-		</form></div></div>
+		<?php if ( ! $errors ) : ?>
+			<p class="description"><?php echo esc_html( sprintf( /* translators: %d: number of visible records. */ __( 'Records on this page: %d', 'scalyn-mail-relay' ), count( $page['rows'] ) ) ); ?></p>
+		<?php endif; ?></div>
+		<?php require SCALYN_MAIL_RELAY_PATH . 'admin/views/audit-filters.php'; ?>
+		<?php if ( ! $errors ) : ?>
 		<p class="description"><?php esc_html_e( 'Newest first · Site time. Changed fields are listed without their values or credentials.', 'scalyn-mail-relay' ); ?></p>
 		<p class="description"><?php esc_html_e( 'On narrow screens, scroll the table horizontally to view all columns.', 'scalyn-mail-relay' ); ?></p>
 		<div class="scalyn-table-scroll" role="region" aria-label="<?php esc_attr_e( 'Audit events', 'scalyn-mail-relay' ); ?>" tabindex="0">
@@ -46,7 +40,7 @@ $newest_url = add_query_arg( 'per_page', $per_page, $audit_url );
 			</tr></thead>
 			<tbody>
 			<?php if ( array() === $page['rows'] ) : ?>
-				<tr><td colspan="7"><?php esc_html_e( 'No audit events on this page.', 'scalyn-mail-relay' ); ?></td></tr>
+				<tr><td colspan="7"><?php echo esc_html( $filters ? __( 'No events match these filters.', 'scalyn-mail-relay' ) : __( 'No audit events on this page.', 'scalyn-mail-relay' ) ); ?></td></tr>
 			<?php endif; ?>
 			<?php foreach ( $page['rows'] as $row ) : ?>
 				<tr>
@@ -55,7 +49,9 @@ $newest_url = add_query_arg( 'per_page', $per_page, $audit_url );
 					<td><?php echo esc_html( $row['outcome'] ); ?></td>
 					<td><?php echo esc_html( $row['user_id'] > 0 ? '#' . $row['user_id'] : __( 'Unattributed', 'scalyn-mail-relay' ) ); ?></td>
 					<td><?php echo esc_html( $row['source'] ); ?></td>
-					<td><code><?php echo esc_html( $row['correlation_id'] ); ?></code></td>
+					<td><?php if ( '' !== $row['correlation_id'] ) : ?>
+						<a href="<?php echo esc_url( add_query_arg( 'correlation_id', $row['correlation_id'], $clear_url ) ); ?>"><span class="screen-reader-text"><?php esc_html_e( 'Show related audit events:', 'scalyn-mail-relay' ); ?> </span><code><?php echo esc_html( $row['correlation_id'] ); ?></code></a>
+					<?php else : ?>&mdash;<?php endif; ?></td>
 					<td>
 					<?php if ( ! empty( $row['access'] ) ) : ?>
 						<?php echo esc_html( sprintf( /* translators: 1: WordPress user ID, 2: plugin access profile. */ __( 'User #%1$d: %2$s', 'scalyn-mail-relay' ), $row['access']['user_id'], $row['access']['profile'] ) ); ?>
@@ -80,6 +76,7 @@ $newest_url = add_query_arg( 'per_page', $per_page, $audit_url );
 				<a class="button" href="<?php echo esc_url( add_query_arg( 'before', $page['next'], $newest_url ) ); ?>"><?php esc_html_e( 'Older events', 'scalyn-mail-relay' ); ?></a>
 			<?php endif; ?></p>
 		</nav>
+		<?php endif; ?>
 		</section>
 	<?php endif; ?>
 </div>

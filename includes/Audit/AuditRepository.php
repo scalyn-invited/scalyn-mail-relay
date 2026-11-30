@@ -47,16 +47,23 @@ final class AuditRepository {
 	/**
 	 * Returns a bounded keyset page with only normalized, allowlisted fields.
 	 *
-	 * @param int $before Exclusive prior row ID, or zero for newest.
-	 * @param int $limit Page size, bounded between one and 100.
+	 * @param int   $before Exclusive prior row ID, or zero for newest.
+	 * @param int   $limit Page size, bounded between one and 100.
+	 * @param array $filters Optional audit history filters.
 	 * @return array Rows and next cursor, with no raw metadata exposed.
 	 * @throws \RuntimeException When reading fails.
 	 */
-	public function page( int $before = 0, int $limit = 50 ): array {
+	public function page( int $before = 0, int $limit = 50, array $filters = array() ): array {
 		global $wpdb;
 		$limit = max( 1, min( 100, $limit ) );
 		$table = $wpdb->prefix . 'scalyn_audit_logs';
+		if ( $filters ) {
+			$filters = AuditFilters::validate( $filters );
+		}
 		try {
+			if ( $filters ) {
+				return $this->filtered_page( max( 0, $before ), $limit, $filters );
+			}
 			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Internal table; cursor is prepared, fixed bounded limit.
 			$sql = $wpdb->prepare( "SELECT id,user_id,action,resource_id,metadata,created_at FROM {$table} WHERE (%d = 0 OR id < %d) ORDER BY id DESC LIMIT %d", max( 0, $before ), max( 0, $before ), $limit + 1 );
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared -- Repository-owned prepared keyset read.
@@ -74,6 +81,80 @@ final class AuditRepository {
 		} catch ( \Throwable $error ) {
 			throw new \RuntimeException( 'Audit history is unavailable.' );
 		}
+	}
+
+	/**
+	 * Reads candidates in keyset batches until the page and its lookahead are filled.
+	 * SQL narrows by stored columns. Metadata-dependent matches use the same projection
+	 * as the table, without requiring DB-specific JSON functions on legacy text.
+	 *
+	 * @param int   $before Exclusive cursor.
+	 * @param int   $limit Page size.
+	 * @param array $filters Validated filter values.
+	 * @return array Rows and next cursor.
+	 * @throws \RuntimeException When a batch cannot be read.
+	 */
+	private function filtered_page( int $before, int $limit, array $filters ): array {
+		global $wpdb;
+		$where = array( '(%d = 0 OR id < %d)' );
+		$args  = array();
+		if ( isset( $filters['date_from'] ) ) {
+			$where[] = 'created_at >= %s';
+			$args[]  = $filters['date_from'] . ' 00:00:00';
+		}
+		if ( isset( $filters['date_to'] ) && '9999-12-31' !== $filters['date_to'] ) {
+			$where[] = 'created_at < %s';
+			$args[]  = ( new \DateTimeImmutable( $filters['date_to'], new \DateTimeZone( 'UTC' ) ) )->modify( '+1 day' )->format( 'Y-m-d 00:00:00' );
+		}
+		foreach ( array(
+			'actor_id'       => 'user_id = %d',
+			'action'         => 'action = %s',
+			'correlation_id' => 'LOWER(resource_id) = %s',
+		) as $key => $clause ) {
+			if ( isset( $filters[ $key ] ) && 'unknown' !== $filters[ $key ] ) {
+				$where[] = $clause;
+				$args[]  = $filters[ $key ];
+			}
+		}
+		$found = array();
+		do {
+			// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Fixed clauses above; identifier and all input values are bound.
+			$sql = $wpdb->prepare( 'SELECT id,user_id,action,resource_id,metadata,created_at FROM %i WHERE ' . implode( ' AND ', $where ) . ' ORDER BY id DESC LIMIT 100', ...array_merge( array( $wpdb->prefix . 'scalyn_audit_logs', $before, $before ), $args ) );
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.NotPrepared -- Prepared repository-owned keyset query.
+			$rows = $wpdb->get_results( $sql, ARRAY_A );
+			if ( ! is_array( $rows ) || ! empty( $wpdb->last_error ) ) {
+				throw new \RuntimeException( 'Audit history is unavailable.' );
+			}
+			foreach ( $rows as $row ) {
+				$safe = $this->normalize_row( $row );
+				foreach ( array( 'action', 'source', 'outcome', 'actor_id', 'correlation_id' ) as $key ) {
+					if ( ! isset( $filters[ $key ] ) ) {
+						continue;
+					}
+					$value = match ( $key ) {
+						'actor_id' => $safe['user_id'],
+						'correlation_id' => strtolower( $safe['correlation_id'] ),
+						default => $safe[ $key ],
+					};
+					if ( $value !== $filters[ $key ] ) {
+						continue 2;
+					}
+				}
+				if ( count( $found ) === $limit ) {
+					return array(
+						'rows' => $found,
+						'next' => end( $found )['id'],
+					);
+				}
+				$found[] = $safe;
+			}
+			$before     = $rows ? (int) end( $rows )['id'] : 0;
+			$batch_size = count( $rows );
+		} while ( 100 === $batch_size && $before > 0 );
+		return array(
+			'rows' => $found,
+			'next' => 0,
+		);
 	}
 
 	/**
