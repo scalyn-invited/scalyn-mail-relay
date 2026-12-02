@@ -520,7 +520,7 @@ $wizard_base_url = admin_url( 'admin.php?page=scalyn-mail-relay-wizard' );
 			// IDs originate only from the four provider branches above.
 			$config         = $settings->{'get_' . $wizard_api_id . '_settings'}();
 			$api_form_id    = 'scalyn-wizard-' . $wizard_api_id . '-form';
-			$can_manage     = current_user_can( \Scalyn\MailRelay\Core\Capabilities::MANAGE_MAIL );
+			$can_manage     = current_user_can( \Scalyn\MailRelay\Core\Capabilities::MANAGE_MAIL ) && ! \Scalyn\MailRelay\Agency\ManagedAccess::is_locked( 'providers' );
 			$wizard_step    = 4;
 			$api_save_label = match ( $wizard_api_id ) {
 				'brevo' => __( 'Save Brevo configuration', 'scalyn-mail-relay' ),

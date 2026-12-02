@@ -5,7 +5,7 @@ use Scalyn\MailRelay\Core\Capabilities;
 
 /** Presentation regressions; controller tests own state and submission rules. */
 final class WizardViewTest extends TestCase {
-	private function render_view( int $step, string $provider = 'smtp', bool $ready = false, ?array $result = null, bool $named = false, bool $saved_login = true ): string {
+	private function render_view( int $step, string $provider = 'smtp', bool $ready = false, ?array $result = null, bool $named = false, bool $saved_login = true, bool $provider_lock = false ): string {
 		$current_step = $step;
 		$total_steps = 7;
 		$step_labels = array( 1 => 'Welcome', 2 => 'Choose Provider', 3 => 'Configure Provider', 4 => 'Verify Connection', 5 => 'Send Test Email', 6 => 'Health Check', 7 => 'Completion' );
@@ -54,6 +54,9 @@ final class WizardViewTest extends TestCase {
 			}
 			$sendgrid_form = new \Scalyn\MailRelay\Admin\Components\SendGridSettingsForm( $settings, $cipher );
 		}
+		if ( $provider_lock ) {
+			$GLOBALS['_test_wp_options'][\Scalyn\MailRelay\Agency\AgencyRepository::OPTION] = array( 'managed' => true, 'providers' => true );
+		}
 		ob_start();
 		require SCALYN_MAIL_RELAY_PATH . 'admin/views/wizard.php';
 		$GLOBALS['_test_wp_options'] = $prior_options;
@@ -74,6 +77,30 @@ final class WizardViewTest extends TestCase {
 		$empty = $this->render_view( 3, 'smtp', false, null, false, false );
 		$this->assertStringNotContainsString( 'Username saved', $empty );
 		$this->assertStringNotContainsString( 'Password saved', $empty );
+	}
+
+	public function test_locked_api_providers_hide_forms_and_footer_saves_unless_overridden(): void {
+		$permissions = $GLOBALS['_test_current_user_can'] ?? array();
+		try {
+			foreach ( array( 'brevo', 'smtp2go', 'sendgrid', 'postmark' ) as $provider ) {
+				foreach ( array( false, true ) as $saved ) {
+					$GLOBALS['_test_current_user_can'] = array( Capabilities::MANAGE_MAIL => true, Capabilities::MANAGE_SETTINGS => true );
+					$html = $this->render_view( 3, $provider, $saved, provider_lock: true );
+					$this->assertStringContainsString( 'Provider configuration is managed', $html );
+					$this->assertStringNotContainsString( 'id="scalyn-wizard-' . $provider . '-form"', $html );
+					$this->assertStringNotContainsString( 'form="scalyn-wizard-' . $provider . '-form"', $html );
+					foreach ( array( 'manage_options', Capabilities::MANAGE_AGENCY ) as $override ) {
+						$GLOBALS['_test_current_user_can'][$override] = true;
+						$html = $this->render_view( 3, $provider, $saved, provider_lock: true );
+						$this->assertStringContainsString( 'id="scalyn-wizard-' . $provider . '-form"', $html );
+						$this->assertStringContainsString( 'form="scalyn-wizard-' . $provider . '-form"', $html );
+						unset( $GLOBALS['_test_current_user_can'][$override] );
+					}
+				}
+			}
+		} finally {
+			$GLOBALS['_test_current_user_can'] = $permissions;
+		}
 	}
 
 	public function test_api_provider_footer_submits_its_form_and_preserves_key_actions(): void {
