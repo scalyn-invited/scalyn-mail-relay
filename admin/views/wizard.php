@@ -33,33 +33,35 @@ $wizard_base_url = admin_url( 'admin.php?page=scalyn-mail-relay-wizard' );
 	<div class="scalyn-wizard-layout">
 	<div class="scalyn-wizard-panel">
 	<div class="scalyn-wizard-rail">
+	<?php $percent = (int) round( 100 * ( $current_step - 1 ) / max( 1, $total_steps - 1 ) ); ?>
 	<p class="scalyn-wizard-progress">
 		<?php
-		/* translators: 1: current step, 2: total steps, 3: step label. */
-		echo esc_html( sprintf( __( 'Step %1$d of %2$d · %3$s', 'scalyn-mail-relay' ), $current_step, $total_steps, $step_labels[ $current_step ] ) );
+		/* translators: 1: current step, 2: total steps. */
+		echo esc_html( sprintf( __( 'Step %1$d of %2$d', 'scalyn-mail-relay' ), $current_step, $total_steps ) );
 		?>
+		<span><?php /* translators: %d: percentage complete. */ echo esc_html( sprintf( __( '%d%% done', 'scalyn-mail-relay' ), $percent ) ); ?></span>
 	</p>
 
-	<progress value="<?php echo esc_attr( (string) $current_step ); ?>" max="<?php echo esc_attr( (string) $total_steps ); ?>" aria-label="<?php esc_attr_e( 'Setup progress', 'scalyn-mail-relay' ); ?>"></progress>
+	<progress value="<?php echo esc_attr( (string) $percent ); ?>" max="100" aria-label="<?php esc_attr_e( 'Setup progress', 'scalyn-mail-relay' ); ?>"></progress>
 	<nav class="scalyn-wizard-nav" aria-label="<?php esc_attr_e( 'Setup Wizard steps', 'scalyn-mail-relay' ); ?>">
 		<ol class="scalyn-wizard-steps">
 			<?php foreach ( $step_labels as $num => $label ) : ?>
 				<?php
 				if ( $num < $current_step ) {
 					$step_class  = 'scalyn-wizard-step scalyn-wizard-step--complete';
-					$aria_status = __( 'previous step', 'scalyn-mail-relay' );
+					$aria_status = __( 'Completed', 'scalyn-mail-relay' );
 				} elseif ( $num === $current_step ) {
 					$step_class  = 'scalyn-wizard-step scalyn-wizard-step--active';
-					$aria_status = __( 'current step', 'scalyn-mail-relay' );
+					$aria_status = __( 'In progress', 'scalyn-mail-relay' );
 				} else {
 					$step_class  = 'scalyn-wizard-step scalyn-wizard-step--pending';
 					$aria_status = __( 'not yet started', 'scalyn-mail-relay' );
 				}
 				?>
 				<li class="<?php echo esc_attr( $step_class ); ?>"<?php echo $num === $current_step ? ' aria-current="step"' : ''; ?>>
-					<span class="scalyn-wizard-step__number" aria-hidden="true"><?php echo esc_html( (string) $num ); ?></span>
-					<span class="scalyn-wizard-step__label"><?php echo esc_html( $label ); ?></span>
-					<span class="screen-reader-text"><?php echo esc_html( $aria_status ); ?></span>
+					<span class="scalyn-wizard-step__number" aria-hidden="true"><?php echo esc_html( $num < $current_step ? '✓' : (string) $num ); ?></span>
+					<span class="scalyn-wizard-step__label"><?php echo esc_html( $label ); ?>
+					<span class="<?php echo $num > $current_step ? 'screen-reader-text' : 'scalyn-wizard-step__status'; ?>"><?php echo esc_html( $aria_status ); ?></span></span>
 				</li>
 			<?php endforeach; ?>
 		</ol>

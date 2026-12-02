@@ -660,3 +660,14 @@
     .scalyn-wizard-rail .scalyn-wizard-step::after { display: none; }
     .scalyn-wizard-exit { float: none; }
 }
+.scalyn-wizard-rail .scalyn-wizard-progress { display: flex; justify-content: space-between; margin: 0 0 8px; color: #293548; }
+.scalyn-wizard-progress span, .scalyn-wizard-percent { color: #586478; font-weight: normal; }
+.scalyn-wizard-percent { display: block; margin-top: -26px; margin-bottom: 8px; text-align: end; }
+.scalyn-wizard-rail progress { accent-color: #0665df; }
+.scalyn-wizard-step__status { display: block; margin-top: 3px; font-weight: normal; }
+.scalyn-wizard-rail .scalyn-wizard-step__number { box-sizing: border-box; border: 1px solid #bec6cf; }
+.scalyn-wizard-rail .scalyn-wizard-step--complete .scalyn-wizard-step__number { background: #128657; border-color: #128657; color: white; }
+.scalyn-wizard-rail .scalyn-wizard-step--complete::after { border-color: #128657; }
+.scalyn-wizard-rail .scalyn-wizard-step--complete .scalyn-wizard-step__status { color: #096840; }
+.scalyn-wizard-rail .scalyn-wizard-step--active .scalyn-wizard-step__number { background: #eef5ff; border: 2px solid #0665df; color: #064db4; }
+.scalyn-wizard-rail .scalyn-wizard-step--active .scalyn-wizard-step__label { color: #064db4; }
