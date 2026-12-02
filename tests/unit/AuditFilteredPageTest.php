@@ -7,8 +7,8 @@ final class AuditFilteredPageTest extends TestCase {
 	public function test_filters_apply_before_page_and_cursor_are_computed(): void {
 		$db = new class extends WpdbStub {
 			public array $batches = array();
-			public function get_results( string $query, string $output = OBJECT ): array {
-				return array_shift( $this->batches ) ?? array();
+			public function query( string $query ): int|false {
+				$this->last_result = array_map( static fn( $row ) => (object) $row, array_shift( $this->batches ) ?? array() ); return count( $this->last_result );
 			}
 		};
 		$GLOBALS['wpdb'] = $db;

@@ -40,7 +40,7 @@ $newest_url = add_query_arg( $filters, $clear_url );
 			</tr></thead>
 			<tbody>
 			<?php if ( array() === $page['rows'] ) : ?>
-				<tr><td colspan="7"><?php echo esc_html( $filters ? __( 'No events match these filters.', 'scalyn-mail-relay' ) : __( 'No audit events on this page.', 'scalyn-mail-relay' ) ); ?></td></tr>
+				<tr><td colspan="7"><?php echo esc_html( $filters ? __( 'No matching events on this page. If Older events is available, continue searching there.', 'scalyn-mail-relay' ) : __( 'No audit events on this page.', 'scalyn-mail-relay' ) ); ?></td></tr>
 			<?php endif; ?>
 			<?php foreach ( $page['rows'] as $row ) : ?>
 				<tr>

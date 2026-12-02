@@ -84,7 +84,7 @@ final class AuditRepository {
 	}
 
 	/**
-	 * Reads candidates in keyset batches until the page and its lookahead are filled.
+	 * Reads at most 1,000 candidates per request, including page lookahead.
 	 * SQL narrows by stored columns. Metadata-dependent matches use the same projection
 	 * as the table, without requiring DB-specific JSON functions on legacy text.
 	 *
@@ -116,15 +116,13 @@ final class AuditRepository {
 				$args[]  = $filters[ $key ];
 			}
 		}
-		$found = array();
+		$found   = array();
+		$batches = 0;
 		do {
 			// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Fixed clauses above; identifier and all input values are bound.
-			$sql = $wpdb->prepare( 'SELECT id,user_id,action,resource_id,metadata,created_at FROM %i WHERE ' . implode( ' AND ', $where ) . ' ORDER BY id DESC LIMIT 100', ...array_merge( array( $wpdb->prefix . 'scalyn_audit_logs', $before, $before ), $args ) );
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.NotPrepared -- Prepared repository-owned keyset query.
-			$rows = $wpdb->get_results( $sql, ARRAY_A );
-			if ( ! is_array( $rows ) || ! empty( $wpdb->last_error ) ) {
-				throw new \RuntimeException( 'Audit history is unavailable.' );
-			}
+			$sql  = $wpdb->prepare( 'SELECT id,user_id,action,resource_id,metadata,created_at FROM %i WHERE ' . implode( ' AND ', $where ) . ' ORDER BY id DESC LIMIT 100', ...array_merge( array( $wpdb->prefix . 'scalyn_audit_logs', $before, $before ), $args ) );
+			$rows = $this->read_filtered_batch( $sql, $before );
+			++$batches;
 			foreach ( $rows as $row ) {
 				$safe = $this->normalize_row( $row );
 				foreach ( array( 'action', 'source', 'outcome', 'actor_id', 'correlation_id' ) as $key ) {
@@ -150,11 +148,44 @@ final class AuditRepository {
 			}
 			$before     = $rows ? (int) end( $rows )['id'] : 0;
 			$batch_size = count( $rows );
-		} while ( 100 === $batch_size && $before > 0 );
+		} while ( 100 === $batch_size && 10 > $batches );
 		return array(
 			'rows' => $found,
-			'next' => 0,
+			// A full final batch leaves older candidates unexamined, even with no matches.
+			'next' => 100 === $batch_size ? $before : 0,
 		);
+	}
+
+	/**
+	 * Checks native query success and strict descending IDs before using a batch.
+	 *
+	 * @param string $sql Prepared bounded SELECT.
+	 * @param int    $before Exclusive cursor, or zero for newest.
+	 * @return array Stored rows.
+	 * @throws \RuntimeException When the read fails or cannot advance safely.
+	 */
+	private function read_filtered_batch( string $sql, int $before ): array {
+		global $wpdb;
+		$previous = $wpdb->suppress_errors( true );
+		try {
+			// get_results() discards query(false) and can expose a stale last_result.
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.NotPrepared -- Prepared repository-owned keyset query.
+			$result = $wpdb->query( $sql );
+			if ( false === $result || ! empty( $wpdb->last_error ) || ! is_array( $wpdb->last_result ) || count( $wpdb->last_result ) > 100 || count( $wpdb->last_result ) !== $result ) {
+				throw new \RuntimeException( 'Audit history is unavailable.' );
+			}
+			$rows = array_map( 'get_object_vars', $wpdb->last_result );
+			foreach ( $rows as $row ) {
+				$id = filter_var( $row['id'] ?? null, FILTER_VALIDATE_INT );
+				if ( false === $id || $id <= 0 || ( $before > 0 && $id >= $before ) ) {
+					throw new \RuntimeException( 'Audit history is unavailable.' );
+				}
+				$before = $id;
+			}
+			return $rows;
+		} finally {
+			$wpdb->suppress_errors( $previous );
+		}
 	}
 
 	/**
