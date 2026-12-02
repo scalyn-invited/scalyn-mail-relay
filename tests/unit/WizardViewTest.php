@@ -156,7 +156,7 @@ final class WizardViewTest extends TestCase {
 		$this->assertStringContainsString( 'name="_wpnonce"', $output );
 		$this->assertStringContainsString( '&lt;script&gt;unsafe&lt;/script&gt;', $output );
 		$this->assertStringNotContainsString( '<script>unsafe</script>', $output );
-		$this->assertStringContainsString( 'Saving changes the active provider immediately', $output );
+		$this->assertMatchesRegularExpression( '~</fieldset>\s*<p class="scalyn-provider-warning">.*?Saving changes the active provider immediately.*?scalyn-wizard-footer~s', $output );
 	}
 
 	public function test_sendgrid_continue_requires_saved_configuration(): void {

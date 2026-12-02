@@ -106,14 +106,14 @@ $wizard_base_url = admin_url( 'admin.php?page=scalyn-mail-relay-wizard' );
 				<p><a href="<?php echo esc_url( admin_url( 'admin.php?page=scalyn-mail-relay-wizard&step=2&view=configurations' ) ); ?>"><?php esc_html_e( 'Saved configurations', 'scalyn-mail-relay' ); ?></a></p>
 				<h2><?php esc_html_e( 'Choose a Mail Provider', 'scalyn-mail-relay' ); ?></h2>
 				<p><?php esc_html_e( 'Select the mail provider you want to use with this site.', 'scalyn-mail-relay' ); ?></p>
-				<p class="description"><?php esc_html_e( 'Saving changes the active provider immediately. Configure its credentials in the next step; email cannot be sent through an unconfigured provider.', 'scalyn-mail-relay' ); ?></p>
 
 				<?php if ( empty( $registered_providers ) ) : ?>
 					<div class="scalyn-empty-state">
 						<p class="scalyn-empty-state__message"><?php esc_html_e( 'No mail providers are registered yet. Provider modules will appear here once they are activated.', 'scalyn-mail-relay' ); ?></p>
 					</div>
 				<?php else : ?>
-					<form method="post" action="<?php echo esc_url( $wizard_base_url ); ?>">
+					<?php $show_provider_submit = true; ?>
+					<form id="scalyn-wizard-provider-form" method="post" action="<?php echo esc_url( $wizard_base_url ); ?>">
 						<?php wp_nonce_field( 'scalyn_wizard_step2' ); ?>
 						<?php \Scalyn\MailRelay\Admin\ConfigurationGuard::field( $settings ); ?>
 						<input type="hidden" name="wizard_step" value="2" />
@@ -154,11 +154,9 @@ $wizard_base_url = admin_url( 'admin.php?page=scalyn-mail-relay-wizard' );
 								</label>
 							<?php endforeach; ?>
 						</fieldset>
-
-						<p class="submit">
-							<button type="submit" class="button button-primary">
-								<?php esc_html_e( 'Save and Continue', 'scalyn-mail-relay' ); ?>
-							</button>
+						<p class="scalyn-provider-warning">
+							<span class="dashicons dashicons-warning" aria-hidden="true"></span>
+							<span><?php esc_html_e( 'Saving changes the active provider immediately. Configure its credentials in the next step; email cannot be sent through an unconfigured provider.', 'scalyn-mail-relay' ); ?></span>
 						</p>
 					</form>
 				<?php endif; ?>
@@ -516,6 +514,11 @@ $wizard_base_url = admin_url( 'admin.php?page=scalyn-mail-relay-wizard' );
 		// Show Next button only on non-form steps. Steps 2 and 3 have forms with submit buttons.
 		$has_form = ( 2 === $current_step || 3 === $current_step );
 		?>
+		<?php if ( ! empty( $show_provider_submit ) ) : ?>
+			<button type="submit" form="scalyn-wizard-provider-form" class="button button-primary scalyn-wizard-btn scalyn-wizard-btn--next">
+				<?php esc_html_e( 'Save and continue', 'scalyn-mail-relay' ); ?> <span aria-hidden="true">&rarr;</span>
+			</button>
+		<?php endif; ?>
 		<?php if ( $current_step < $total_steps && ! $has_form ) : ?>
 			<a href="<?php echo esc_url( add_query_arg( 'step', $current_step + 1, $wizard_base_url ) ); ?>" class="button button-primary scalyn-wizard-btn scalyn-wizard-btn--next">
 				<?php echo esc_html( 1 === $current_step ? __( 'Start setup', 'scalyn-mail-relay' ) : __( 'Continue', 'scalyn-mail-relay' ) ); ?> &rarr;
