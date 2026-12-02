@@ -108,8 +108,11 @@ final class WizardPage {
 		$step3_errors = $this->consume_transient( 'step3_errors' );
 
 		// Step 4 connection test result (from previous POST).
-		$conn_result = $this->consume_transient( 'conn' );
-		$connection  = null;
+		$conn_result         = $this->consume_transient( 'conn' );
+		$connection          = null;
+		$connection_evidence = in_array( $current_step, array( 4, 7 ), true )
+			? $container->get( \Scalyn\MailRelay\Core\ConnectionVerification::class )->current()
+			: array();
 		if ( 4 === $current_step ) {
 			$public_config = match ( $active_provider_id ) {
 				'brevo' => $settings->get_brevo_settings(),
@@ -122,7 +125,7 @@ final class WizardPage {
 				$active_provider_id,
 				$registered_providers[ $active_provider_id ] ?? __( 'Unknown', 'scalyn-mail-relay' ),
 				$public_config,
-				$container->get( \Scalyn\MailRelay\Core\ConnectionVerification::class )->current(),
+				$connection_evidence,
 				$conn_result
 			);
 		}

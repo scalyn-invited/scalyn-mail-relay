@@ -11,7 +11,7 @@ test('report provider is enabled and required only for specific scope without lo
   const scope = { value: 'all', addEventListener(name, callback) { assert.equal(name, 'change'); change = callback; } };
   const provider = { value: 'brevo' };
   const elements = { 'report-provider-scope': scope, 'report-provider': provider };
-  vm.runInNewContext(source, { document: { readyState: 'complete', getElementById: id => elements[id], querySelector: () => null } });
+  vm.runInNewContext(source, { document: { readyState: 'complete', addEventListener() {}, querySelectorAll: () => [], getElementById: id => elements[id], querySelector: () => null } });
   assert.equal(provider.disabled, true); assert.equal(provider.required, false);
   scope.value = 'specific'; change();
   assert.equal(provider.disabled, false); assert.equal(provider.required, true);
@@ -24,7 +24,7 @@ test('audit page size automatically submits only on change and scrolls to record
   let change, submissions = 0;
   const form = { action: 'https://site.test/wp-admin/admin.php', requestSubmit() { submissions++; } };
   const select = { form, addEventListener(name, handler) { assert.equal(name, 'change'); change = handler; } };
-  vm.runInNewContext(source, { URL, document: { readyState: 'complete', getElementById: id => id === 'scalyn-audit-per-page' ? select : null, querySelector: () => null } });
+  vm.runInNewContext(source, { URL, document: { readyState: 'complete', addEventListener() {}, querySelectorAll: () => [], getElementById: id => id === 'scalyn-audit-per-page' ? select : null, querySelector: () => null } });
   assert.equal(submissions, 0); change();
   assert.equal(submissions, 1);
   assert.equal(new URL(form.action).hash, '#scalyn-audit-records');
@@ -34,7 +34,7 @@ test('page size submits its associated filter form only on change', () => {
   let change, submissions = 0;
   const form = { action: 'https://site.test/wp-admin/admin.php', requestSubmit() { submissions++; } };
   const select = { form, addEventListener(name, handler) { assert.equal(name, 'change'); change = handler; } };
-  vm.runInNewContext(source, { URL, document: { readyState: 'complete', getElementById: id => id === 'scalyn-filter-per-page' ? select : null, querySelector: () => null } });
+  vm.runInNewContext(source, { URL, document: { readyState: 'complete', addEventListener() {}, querySelectorAll: () => [], getElementById: id => id === 'scalyn-filter-per-page' ? select : null, querySelector: () => null } });
   assert.equal(submissions, 0);
   change();
   assert.equal(submissions, 1);
@@ -47,7 +47,7 @@ test('routing toggle disables rules without losing draft selections or saving', 
   const rules = { disabled: false, draft: 'saved-configuration' };
   const notice = { hidden: true };
   const elements = { 'scalyn-routing-enabled': toggle, 'scalyn-routing-rules': rules, 'scalyn-routing-disabled': notice };
-  vm.runInNewContext(source, { document: { readyState: 'complete', getElementById: id => elements[id], querySelector: () => null } });
+  vm.runInNewContext(source, { document: { readyState: 'complete', addEventListener() {}, querySelectorAll: () => [], getElementById: id => elements[id], querySelector: () => null } });
   assert.equal(rules.disabled, true);
   assert.equal(notice.hidden, false);
   toggle.checked = true; change();
@@ -67,7 +67,7 @@ test('wizard health check posts with nonce and returns to step six', async () =>
   };
   const current = 'https://site.test/wp-admin/admin.php?page=scalyn-mail-relay-wizard&step=6';
   vm.runInNewContext(source, {
-    document: { readyState: 'complete', getElementById: () => button, querySelector: () => null },
+    document: { readyState: 'complete', addEventListener() {}, querySelectorAll: () => [], getElementById: id => id === 'scalyn-run-diagnostics' ? button : null, querySelector: () => null },
     URL, AbortController,
     fetch: async (url, options) => { request = { url, options }; return { ok: true, text: async () => '{"success":true}' }; },
     window: { scalynMailRelaySettings: { restNonce: 'test-nonce' }, location: { href: current, replace: url => { refreshed = url; } }, AbortController, setTimeout, clearTimeout },
@@ -114,10 +114,10 @@ function setup(fetchResponse = async () => ({ ok: true, text: async () => 'safe 
   };
   let stripped;
   const document = {
-    readyState: 'complete',
+    readyState: 'complete', addEventListener() {},
     getElementById() { return null; },
     querySelector() { return dialog; },
-    querySelectorAll() { return [link]; },
+    querySelectorAll(selector) { return selector === '[data-scalyn-timeline]' ? [link] : []; },
     importNode(node) { return node; },
   };
   class Parser {
@@ -212,4 +212,86 @@ test('closing a pending request aborts it and prevents stale content being displ
   await pending;
   assert.equal(ui.content.children.length, 0);
   assert.equal(ui.dialog.open, false);
+});
+
+function eventTarget(extra = {}) {
+  return { events: {}, attrs: {}, dataset: {},
+    addEventListener(name, handler) { (this.events[name] ||= []).push(handler); },
+    fire(name, event = {}) { for (const handler of this.events[name] || []) handler(event); },
+    setAttribute(name, value) { this.attrs[name] = value; },
+    getAttribute(name) { return this.attrs[name] ?? null; },
+    removeAttribute(name) { delete this.attrs[name]; },
+    ...extra };
+}
+
+function wizardDom(elements = {}, selectors = {}, loading = false) {
+  const document = eventTarget({ readyState: loading ? 'loading' : 'complete',
+    getElementById: id => elements[id] ?? null,
+    querySelector: selector => selectors[selector] ?? null,
+    querySelectorAll: selector => selectors[selector] ?? [] });
+  const window = eventTarget();
+  vm.runInNewContext(source, { document, window, fetch() { assert.fail('Wizard initialization must not make requests'); } });
+  return { document, window };
+}
+
+test('wizard reveal toggles only its associated credential and pressed state', () => {
+  const input = { type: 'password', value: 'synthetic' };
+  const other = { type: 'password' };
+  const ui = wizardDom({ credential: input, other });
+  const toggle = eventTarget(); toggle.setAttribute('aria-controls', 'credential');
+  const event = { target: { closest: selector => selector === '.scalyn-smtp-reveal' ? toggle : null } };
+  ui.document.fire('click', event);
+  assert.equal(input.type, 'text'); assert.equal(toggle.getAttribute('aria-pressed'), 'true');
+  ui.document.fire('click', event);
+  assert.equal(input.type, 'password'); assert.equal(toggle.getAttribute('aria-pressed'), 'false');
+  assert.equal(other.type, 'password'); assert.equal(input.value, 'synthetic');
+  ui.document.fire('click', { target: { closest: () => null } });
+});
+
+test('connection form waits for DOM ready, blocks double submits and restores on pageshow', () => {
+  const label = { textContent: 'Test connection' };
+  const button = { disabled: false, dataset: { testingLabel: 'Testing' }, querySelector: () => label };
+  const form = eventTarget({ querySelector: () => button });
+  const pending = { hidden: true };
+  const ui = wizardDom({ 'scalyn-connection-test': form }, { '.scalyn-connection-pending': pending }, true);
+  assert.equal(form.events.submit, undefined);
+  ui.document.fire('DOMContentLoaded');
+  assert.equal(button.disabled, false); assert.equal(pending.hidden, true);
+  const first = click(); form.fire('submit', first);
+  assert.equal(first.prevented, false); assert.equal(button.disabled, true);
+  assert.equal(label.textContent, 'Testing'); assert.equal(form.getAttribute('aria-busy'), 'true'); assert.equal(pending.hidden, false);
+  const duplicate = click(); form.fire('submit', duplicate); assert.equal(duplicate.prevented, true);
+  ui.window.fire('pageshow');
+  assert.equal(button.disabled, false); assert.equal(label.textContent, 'Test connection');
+  assert.equal(form.getAttribute('aria-busy'), null); assert.equal(pending.hidden, true);
+  const retry = click(); form.fire('submit', retry); assert.equal(retry.prevented, false);
+});
+
+test('API wizard validates credential actions, blocks unsaved continuation and restores submit controls', () => {
+  const action = eventTarget({ value: 'keep' });
+  const replacement = {}, removal = {}, key = {}, confirmation = {};
+  const next = eventTarget();
+  const unsaved = { hidden: true, focused: false, focus() { this.focused = true; } };
+  const submit = { dataset: { savingLabel: 'Saving' }, textContent: 'Save', disabled: false, matches: () => true };
+  const elements = Object.assign([submit], { api_key: key, confirm_remove: confirmation });
+  const form = eventTarget({ elements, closest: () => ({ querySelector: () => next }),
+    querySelector: selector => ({ '[data-api-key-action]': action, '[data-api-key-replacement]': replacement,
+      '[data-api-key-removal]': removal, '[data-api-unsaved]': unsaved })[selector] });
+  const ui = wizardDom({}, { '.scalyn-api-form': [form] });
+  assert.equal(key.disabled, true); assert.equal(key.required, false); assert.equal(confirmation.disabled, true);
+  for (const value of ['replace', 'remove', 'keep']) {
+    action.value = value; action.fire('change');
+    assert.equal(key.required, value === 'replace'); assert.equal(key.disabled, value !== 'replace');
+    assert.equal(confirmation.required, value === 'remove'); assert.equal(confirmation.disabled, value !== 'remove');
+  }
+  const clean = click(); next.fire('click', clean); assert.equal(clean.prevented, false);
+  form.fire('input');
+  assert.equal(next.getAttribute('aria-disabled'), 'true'); assert.equal(unsaved.hidden, false);
+  const dirty = click(); next.fire('click', dirty); assert.equal(dirty.prevented, true); assert.equal(unsaved.focused, true);
+  const first = click(); form.fire('submit', first); assert.equal(first.prevented, false);
+  assert.equal(submit.disabled, true); assert.equal(submit.textContent, 'Saving');
+  const duplicate = click(); form.fire('submit', duplicate); assert.equal(duplicate.prevented, true);
+  ui.window.fire('pageshow');
+  assert.equal(submit.disabled, false); assert.equal(submit.textContent, 'Save'); assert.equal(form.getAttribute('aria-busy'), null);
+  assert.equal(next.getAttribute('aria-disabled'), 'true');
 });

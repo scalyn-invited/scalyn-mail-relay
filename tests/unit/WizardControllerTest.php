@@ -62,6 +62,37 @@ final class WizardTestProvider implements ProviderInterface {
 
 final class WizardControllerTest extends TestCase {
 
+	public function test_completion_reads_current_connection_evidence_without_testing_provider(): void {
+		$GLOBALS['_test_current_user_can'][ Capabilities::MANAGE_SETTINGS ] = true;
+		$GLOBALS['_test_wp_options']['scalyn_mail_relay_db_version'] = SCALYN_MAIL_RELAY_DB_VERSION;
+		$settings = new SettingsRepository( $this->cipher );
+		$settings->save( array( 'provider' => array( 'active' => 'smtp' ), 'smtp' => array( 'host' => 'smtp.example.test', 'port' => 587, 'from_email' => 'sender@example.test' ) ) );
+		$settings->mark_test_email_accepted();
+		$this->assertTrue( $settings->is_provider_verified() );
+		$prior_db = $GLOBALS['wpdb'] ?? null;
+		$query = $_GET;
+		$_GET = array( 'step' => '7' );
+		try {
+			$db = new WpdbStub();
+			$GLOBALS['wpdb'] = $db;
+			foreach ( array( 'passed' => 'Passed', 'failed' => 'Failed', 'stale' => 'Stale — run a new connection test', 'unknown' => 'No current verification' ) as $state => $label ) {
+				$time = gmdate( 'Y-m-d H:i:s', time() - ( 'stale' === $state ? 8 * DAY_IN_SECONDS : 60 ) ) . '.000000';
+				$db->get_row_return = 'unknown' === $state ? null : array( 'status' => 'stale' === $state ? 'passed' : $state, 'started_at' => $time, 'checked_at' => $time );
+				ob_start();
+				try {
+					( new \Scalyn\MailRelay\Admin\Pages\WizardPage() )->render();
+					$html = ob_get_contents();
+				} finally { ob_end_clean(); }
+				$this->assertMatchesRegularExpression( '~Connection test</dt><dd>\s*' . preg_quote( $label, '~' ) . '\s*</dd>~u', $html );
+			}
+			$this->assertSame( array(), $this->provider->last_connection_config );
+			$this->assertFalse( $this->provider->send_called );
+		} finally {
+			$GLOBALS['wpdb'] = $prior_db;
+			$_GET = $query;
+		}
+	}
+
 	public function test_verification_audit_records_correlated_outcomes_without_response(): void {
 		$events = array();
 		$GLOBALS['_test_wp_actions'][\Scalyn\MailRelay\Core\HookNames::AUDIT_EVENT] = static function($event) use (&$events) { $events[] = $event; };

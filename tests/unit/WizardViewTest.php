@@ -57,6 +57,11 @@ final class WizardViewTest extends TestCase {
 		if ( $provider_lock ) {
 			$GLOBALS['_test_wp_options'][\Scalyn\MailRelay\Agency\AgencyRepository::OPTION] = array( 'managed' => true, 'providers' => true );
 		}
+		$connection_evidence = $evidence;
+		if ( 7 === $step && $ready ) {
+			$settings->mark_test_email_accepted();
+			$this->assertTrue( $settings->is_provider_verified() );
+		}
 		$connection = \Scalyn\MailRelay\Admin\WizardConnectionPresenter::present(
 			$provider, $registered_providers[$provider] ?? ( 'smtp2go' === $provider ? 'SMTP2GO' : ucfirst($provider) ),
 			array('from_email'=>'sender@example.test','has_key'=>$ready,'has_username'=>$saved_login,'has_password'=>$saved_login),
@@ -108,6 +113,14 @@ final class WizardViewTest extends TestCase {
 		$this->assertStringContainsString( 'Recorded state', $html );
 		$this->assertStringContainsString( 'No acceptance recorded', $html );
 		$this->assertStringContainsString( 'No current verification', $html );
+	}
+
+	public function test_completion_uses_current_evidence_despite_legacy_verified_flag(): void {
+		foreach ( array( 'passed' => 'Passed', 'failed' => 'Failed', 'stale' => 'Stale — run a new connection test', 'unknown' => 'No current verification' ) as $status => $label ) {
+			$html = $this->render_view( 7, ready: true, evidence: array( 'status' => $status ) );
+			$this->assertStringContainsString( 'Accepted by provider', $html );
+			$this->assertMatchesRegularExpression( '~Connection test</dt><dd>\s*' . preg_quote( $label, '~' ) . '\s*</dd>~u', $html );
+		}
 	}
 
 	public function test_saved_login_badges_follow_credential_presence(): void {

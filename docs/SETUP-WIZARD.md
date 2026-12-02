@@ -69,3 +69,23 @@ states, and desktop/mobile widths, plus busy-state and intercepted POST checks.
 The full suite ran 2,196 tests with 37 errors and 14 failures; the same 51 failing
 case names appear in the recorded baseline. Live WordPress/provider execution
 and Jay's acceptance remain unverified.
+
+### Review corrections: wizard initialization and completion evidence
+
+The completion summary reads `ConnectionVerification::current()` for the active
+configuration, just as step 4 does. It displays Passed, Failed, Stale (run a new
+connection test), or No current verification. A legacy verified flag or accepted
+test email alone cannot make this summary say the connection test passed.
+Rendering the summary does not run a connection test or send mail.
+
+JavaScript DOM doubles now support the initialization listeners and return only
+selector-matching elements. Existing assertions remain intact. Added interaction
+coverage exercises credential reveal, deferred initialization, pending feedback,
+duplicate submission prevention, browser-back restoration, API credential actions,
+and the unsaved-settings continuation guard.
+
+Follow-up local validation: 55 JavaScript tests and 91 wizard/connection-evidence
+PHP tests (682 assertions) passed. This supersedes the earlier JavaScript-pass
+claim for the pre-fix wizard branch. Browser and live-provider acceptance were
+not performed for this correction; isolated DOM and WordPress/database shims do
+not establish those acceptance results.

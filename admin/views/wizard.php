@@ -433,7 +433,18 @@ $wizard_base_url = admin_url( 'admin.php?page=scalyn-mail-relay-wizard' );
 				<h3><?php esc_html_e( 'Recorded state', 'scalyn-mail-relay' ); ?></h3>
 				<dl class="scalyn-wizard-facts">
 					<dt><?php esc_html_e( 'Selected provider:', 'scalyn-mail-relay' ); ?></dt><dd><?php echo esc_html( $registered_providers[ $active_provider_id ] ?? __( 'Unknown', 'scalyn-mail-relay' ) ); ?></dd>
-					<dt><?php esc_html_e( 'Connection test', 'scalyn-mail-relay' ); ?></dt><dd><?php echo esc_html( $settings->is_provider_verified() ? __( 'Passed', 'scalyn-mail-relay' ) : __( 'No current verification', 'scalyn-mail-relay' ) ); ?></dd>
+					<dt><?php esc_html_e( 'Connection test', 'scalyn-mail-relay' ); ?></dt><dd>
+					<?php
+						echo esc_html(
+							match ( $connection_evidence['status'] ?? 'unknown' ) {
+							'passed' => __( 'Passed', 'scalyn-mail-relay' ),
+							'failed' => __( 'Failed', 'scalyn-mail-relay' ),
+							'stale' => __( 'Stale — run a new connection test', 'scalyn-mail-relay' ),
+							default => __( 'No current verification', 'scalyn-mail-relay' ),
+							}
+						);
+					?>
+						</dd>
 					<dt><?php esc_html_e( 'Test email', 'scalyn-mail-relay' ); ?></dt><dd><?php echo esc_html( $settings->has_accepted_test_email() ? __( 'Accepted by provider', 'scalyn-mail-relay' ) : __( 'No acceptance recorded', 'scalyn-mail-relay' ) ); ?></dd>
 				</dl>
 				<?php if ( current_user_can( \Scalyn\MailRelay\Core\Capabilities::VIEW_LOGS ) ) : ?>
