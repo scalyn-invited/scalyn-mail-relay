@@ -42,6 +42,7 @@ final class WizardViewTest extends TestCase {
 			$settings->save(['provider'=>['active'=>'postmark']]);
 			if ($ready) { $settings->save_postmark(['from_email'=>'sender@example.test','from_name'=>'Sender','key_action'=>'replace','api_key'=>'PM.synthetic_test_credential_0123456789'],$cipher); }
 			$postmark_form = new \Scalyn\MailRelay\Admin\Components\PostmarkSettingsForm($settings,$cipher);
+			$postmark_webhook_form = new \Scalyn\MailRelay\Admin\Components\PostmarkWebhookForm( new \Scalyn\MailRelay\Core\PostmarkWebhookSettings( $cipher, null, $settings ) );
 		}
 		if ( 'sendgrid' === $provider ) {
 			$GLOBALS['_test_wp_options'] = array();
@@ -73,6 +74,28 @@ final class WizardViewTest extends TestCase {
 		$empty = $this->render_view( 3, 'smtp', false, null, false, false );
 		$this->assertStringNotContainsString( 'Username saved', $empty );
 		$this->assertStringNotContainsString( 'Password saved', $empty );
+	}
+
+	public function test_api_provider_footer_submits_its_form_and_preserves_key_actions(): void {
+		$permissions = $GLOBALS['_test_current_user_can'] ?? array();
+		$GLOBALS['_test_current_user_can'] = array( Capabilities::MANAGE_MAIL => true, Capabilities::MANAGE_SETTINGS => true );
+		try {
+			foreach ( array( 'brevo', 'smtp2go', 'sendgrid', 'postmark' ) as $provider ) {
+				foreach ( array( false, true ) as $saved ) {
+					$html = $this->render_view( 3, $provider, $saved );
+					$this->assertStringContainsString( 'id="scalyn-wizard-' . $provider . '-form"', $html );
+					$this->assertMatchesRegularExpression( '~class="scalyn-wizard-footer".*?form="scalyn-wizard-' . $provider . '-form"~s', $html );
+					$this->assertStringContainsString( 'name="confirm_remove"', $html );
+					$this->assertStringContainsString( 'autocomplete="new-password" value=""', $html );
+					$this->assertSame( $saved, str_contains( $html, 'data-api-continue' ) );
+					$this->assertSame( $saved, str_contains( $html, 'key saved' ) || str_contains( $html, 'token saved' ) );
+					$this->assertStringNotContainsString( 'synthetic_credential', $html );
+					$this->assertSame( 'sendgrid' !== $provider, str_contains( $html, 'scalyn-api-webhook-summary' ) );
+				}
+			}
+		} finally {
+			$GLOBALS['_test_current_user_can'] = $permissions;
+		}
 	}
 
 	public function test_provider_hint_selects_only_registered_providers(): void {

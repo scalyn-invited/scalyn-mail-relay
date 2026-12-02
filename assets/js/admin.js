@@ -34,6 +34,70 @@
 		return window.scalynMailRelaySettings || {};
 	}
 
+	/** Enhance wizard credential choices while keeping the native POST forms. */
+	function initApiWizard() {
+		document.querySelectorAll( '.scalyn-api-form' ).forEach( function( form ) {
+			const action = form.querySelector( '[data-api-key-action]' );
+			const replacement = form.querySelector( '[data-api-key-replacement]' );
+			const removal = form.querySelector( '[data-api-key-removal]' );
+			const key = form.elements.api_key;
+			const confirmation = form.elements.confirm_remove;
+			const wizard = form.closest( '.scalyn-wizard-body' ) || form.parentElement.parentElement;
+			const next = wizard.querySelector( '[data-api-continue]' );
+			const unsaved = form.querySelector( '[data-api-unsaved]' );
+			const updateAction = function() {
+				replacement.hidden = action.value !== 'replace';
+				key.disabled = replacement.hidden;
+				key.required = ! replacement.hidden;
+				removal.hidden = action.value !== 'remove';
+				confirmation.disabled = removal.hidden;
+				confirmation.required = ! removal.hidden;
+			};
+			const markUnsaved = function() {
+				if ( next ) {
+					next.setAttribute( 'aria-disabled', 'true' );
+					unsaved.hidden = false;
+				}
+			};
+			action.addEventListener( 'change', updateAction );
+			form.addEventListener( 'input', markUnsaved );
+			form.addEventListener( 'change', markUnsaved );
+			if ( next ) {
+				next.addEventListener( 'click', function( event ) {
+					if ( next.getAttribute( 'aria-disabled' ) === 'true' ) {
+						event.preventDefault();
+						unsaved.focus();
+					}
+				} );
+			}
+			form.addEventListener( 'submit', function( event ) {
+				if ( form.getAttribute( 'aria-busy' ) === 'true' ) {
+					event.preventDefault();
+					return;
+				}
+				form.setAttribute( 'aria-busy', 'true' );
+				Array.from( form.elements ).forEach( function( control ) {
+					if ( control.matches( 'button[type="submit"]' ) ) {
+						control.disabled = true;
+						control.dataset.originalLabel = control.textContent;
+						control.textContent = control.dataset.savingLabel;
+					}
+				} );
+			} );
+			// Restore submit controls if the browser returns from a cached page.
+			window.addEventListener( 'pageshow', function() {
+				form.removeAttribute( 'aria-busy' );
+				Array.from( form.elements ).forEach( function( control ) {
+					if ( control.dataset.originalLabel ) {
+						control.disabled = false;
+						control.textContent = control.dataset.originalLabel;
+					}
+				} );
+			} );
+			updateAction();
+		} );
+	}
+
 	/**
 	 * Handle "Run Diagnostics" button click.
 	 * Makes a POST request to the diagnostics endpoint.
@@ -374,6 +438,7 @@
 			routingEnabled.addEventListener( 'change', updateRouting );
 			updateRouting();
 		}
+		initApiWizard();
 		initDiagnosticsButton();
 		initTimelineDrawer();
 	}

@@ -166,7 +166,7 @@ $wizard_base_url = admin_url( 'admin.php?page=scalyn-mail-relay-wizard' );
 			// -----------------------------------------------------------------
 			case 3:
 				foreach ( $settings->get_configurations() as $saved_configuration ) {
-					if ( $saved_configuration['active'] ) {
+					if ( $saved_configuration['active'] && ! in_array( $active_provider_id, array( 'brevo', 'smtp2go', 'sendgrid', 'postmark' ), true ) ) {
 						echo '<p><strong>' . esc_html__( 'Selected configuration:', 'scalyn-mail-relay' ) . '</strong> ' . esc_html( $saved_configuration['name'] ) . '</p>';
 					}
 				}
@@ -175,22 +175,25 @@ $wizard_base_url = admin_url( 'admin.php?page=scalyn-mail-relay-wizard' );
 					break;
 				}
 				if ( 'brevo' === $active_provider_id ) {
-					$brevo_form->render( true );
-					$api_webhook_form->render();
+					$wizard_api_id = 'brevo';
+					$brevo_form->render( true, true );
+					$api_webhook_form->render( true );
 					break;
 				}
 				if ( 'smtp2go' === $active_provider_id ) {
-					$smtp2go_form->render( true );
-					$api_webhook_form->render();
+					$wizard_api_id = 'smtp2go';
+					$smtp2go_form->render( true, true );
+					$api_webhook_form->render( true );
 					break;
 				}
 				if ( 'postmark' === $active_provider_id ) {
 					if ( is_array( $step3_errors ) && in_array( 'postmark', $step3_errors, true ) ) {
 						echo '<div class="notice notice-error inline"><p>' . esc_html__( 'Postmark settings are incomplete or the stored token cannot be read. Check the sender and replace the token below.', 'scalyn-mail-relay' ) . '</p></div>';
 					}
-					$postmark_form->render( true );
+					$wizard_api_id = 'postmark';
+					$postmark_form->render( true, true );
 					if ( isset( $postmark_webhook_form ) ) {
-						$postmark_webhook_form->render();
+						$postmark_webhook_form->render( true );
 					}
 					break;
 				}
@@ -199,7 +202,10 @@ $wizard_base_url = admin_url( 'admin.php?page=scalyn-mail-relay-wizard' );
 					<?php if ( is_array( $step3_errors ) && in_array( 'sendgrid', $step3_errors, true ) ) : ?>
 						<div class="notice notice-error inline"><p><?php esc_html_e( 'SendGrid settings are incomplete or the stored key cannot be read. Check the sender and replace the key below.', 'scalyn-mail-relay' ); ?></p></div>
 					<?php endif; ?>
-					<?php $sendgrid_form->render( true ); ?>
+					<?php
+					$wizard_api_id = 'sendgrid';
+					$sendgrid_form->render( true, true );
+					?>
 					<?php
 					break;
 				endif;
@@ -496,6 +502,9 @@ $wizard_base_url = admin_url( 'admin.php?page=scalyn-mail-relay-wizard' );
 				break;
 		}
 		?>
+	<?php if ( isset( $wizard_api_id ) ) : ?>
+		<?php require __DIR__ . '/wizard-api-storage.php'; ?>
+	<?php endif; ?>
 	<div class="scalyn-wizard-footer">
 		<?php if ( $current_step > 1 ) : ?>
 			<a href="<?php echo esc_url( add_query_arg( 'step', $current_step - 1, $wizard_base_url ) ); ?>" class="button scalyn-wizard-btn scalyn-wizard-btn--back">
@@ -505,6 +514,22 @@ $wizard_base_url = admin_url( 'admin.php?page=scalyn-mail-relay-wizard' );
 		<?php
 		// Show Next button only on non-form steps. Steps 2 and 3 have forms with submit buttons.
 		$has_form = ( 2 === $current_step || 3 === $current_step );
+		?>
+		<?php
+		if ( isset( $wizard_api_id ) ) {
+			// IDs originate only from the four provider branches above.
+			$config         = $settings->{'get_' . $wizard_api_id . '_settings'}();
+			$api_form_id    = 'scalyn-wizard-' . $wizard_api_id . '-form';
+			$can_manage     = current_user_can( \Scalyn\MailRelay\Core\Capabilities::MANAGE_MAIL );
+			$wizard_step    = 4;
+			$api_save_label = match ( $wizard_api_id ) {
+				'brevo' => __( 'Save Brevo configuration', 'scalyn-mail-relay' ),
+				'smtp2go' => __( 'Save SMTP2GO configuration', 'scalyn-mail-relay' ),
+				'sendgrid' => __( 'Save SendGrid configuration', 'scalyn-mail-relay' ),
+				'postmark' => __( 'Save Postmark configuration', 'scalyn-mail-relay' ),
+			};
+			require __DIR__ . '/wizard-api-actions.php';
+		}
 		?>
 		<?php if ( ! empty( $show_smtp_submit ) ) : ?>
 			<button type="submit" form="scalyn-wizard-smtp-form" class="button button-primary scalyn-wizard-btn--next"><?php esc_html_e( 'Save SMTP Settings', 'scalyn-mail-relay' ); ?></button>

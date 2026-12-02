@@ -7,8 +7,12 @@
 
 defined( 'ABSPATH' ) || exit;
 ?>
-<details class="scalyn-disclosure">
-	<summary><?php esc_html_e( 'Advanced: delivery and bounce evidence (optional)', 'scalyn-mail-relay' ); ?></summary>
+<details class="scalyn-disclosure" <?php echo ! empty( $in_wizard ) && ( $notice || $config['enabled'] ) ? 'open' : ''; ?>>
+	<?php if ( ! empty( $in_wizard ) ) : ?>
+		<?php require __DIR__ . '/wizard-webhook-summary.php'; ?>
+	<?php else : ?>
+		<summary><?php esc_html_e( 'Advanced: delivery and bounce evidence (optional)', 'scalyn-mail-relay' ); ?></summary>
+	<?php endif; ?>
 	<p><?php esc_html_e( 'Off by default. Use a public HTTPS endpoint and a dedicated random webhook token, never your sending API key. Configure Bearer authentication with the same token in your provider account. Tokens are never displayed again.', 'scalyn-mail-relay' ); ?></p>
 	<?php
 	if ( $notice ) :

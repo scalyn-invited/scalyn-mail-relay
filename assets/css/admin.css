@@ -721,3 +721,106 @@
 	font-weight: 700;
 	vertical-align: middle;
 }
+
+/* API provider configuration inside the setup wizard. */
+.scalyn-api-config { min-width: 0; }
+.scalyn-api-selected {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 10px;
+	margin: 24px 0;
+	padding: 10px 14px;
+	border: 1px solid #eaecf0;
+	border-radius: 8px;
+	background: #f9fafb;
+	color: #667085;
+	font-size: 13px;
+}
+.scalyn-api-selected strong { color: #101828; }
+.scalyn-api-selected .scalyn-wizard-badge { margin-inline-start: auto; color: #344054; }
+.scalyn-api-mark {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 22px;
+	height: 22px;
+	border: 1px solid #eaecf0;
+	border-radius: 5px;
+	background: white;
+	color: #344054;
+	font-size: 10px;
+	font-weight: 600;
+}
+.scalyn-api-section { border-top: 1px solid #eaecf0; margin-top: 24px; padding-top: 20px; }
+.scalyn-api-section h3 { margin: 0 0 2px; font-size: 14px; color: #101828; }
+.scalyn-api-section > p { margin: 0 0 16px; font-size: 13px; line-height: 1.5; color: #667085; }
+.scalyn-api-sender-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.scalyn-api-field { min-width: 0; margin-bottom: 16px; }
+.scalyn-api-field > label { display: block; margin-bottom: 6px; font-size: 14px; font-weight: 500; color: #344054; }
+.scalyn-api-optional { color: #667085; font-size: 12px; font-weight: 400; }
+.scalyn-api-required { color: #b42318; }
+.scalyn-mail-relay .scalyn-api-field input:not([type=checkbox]):not([type=radio]):not([type=hidden]):not([type=submit]),
+.scalyn-mail-relay .scalyn-api-field select {
+	box-sizing: border-box;
+	width: 100%;
+	max-width: none;
+	min-height: 40px;
+	padding: 8px 12px;
+	border: 1px solid #d0d5dd;
+	border-radius: 8px;
+	background-color: white;
+	color: #101828;
+	font-size: 14px;
+	box-shadow: 0 1px 2px rgb(16 24 40 / 5%);
+}
+.scalyn-mail-relay .scalyn-api-field select { padding-right: 32px; }
+.scalyn-api-field input::placeholder { color: #667085; opacity: 1; }
+.scalyn-api-section .scalyn-api-sender-note {
+	padding-inline-start: 22px;
+	background: url("../images/wizard/api-info.svg") no-repeat left 2px;
+	font-size: 12px;
+}
+.scalyn-api-key-status {
+	margin: 16px 0;
+	padding: 12px 14px 12px 40px;
+	border: 1px solid #eaecf0;
+	border-radius: 8px;
+	background: #f9fafb url("../images/wizard/api-key.svg") no-repeat 14px 14px;
+	color: #344054;
+	font-size: 13px;
+}
+.scalyn-api-key-status .scalyn-smtp-saved { margin-inline-start: 0; }
+.scalyn-api-key-status p { margin: 8px 0 0; font-size: 12px; }
+.scalyn-api-password { position: relative; }
+.scalyn-mail-relay .scalyn-api-field .scalyn-api-password input:not([type=checkbox]):not([type=radio]):not([type=hidden]):not([type=submit]) { padding-inline: 36px 44px; background: white url("../images/wizard/api-key.svg") no-repeat 12px center; }
+.scalyn-api-section .scalyn-api-key-help { font-size: 12px; }
+.scalyn-api-remove { padding: 12px; border: 1px solid #f2dc99; border-radius: 8px; background: #fffaeb; color: #85480e; }
+.scalyn-api-storage { margin-top: 24px; }
+.scalyn-api-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; margin-inline-start: auto; }
+.scalyn-api-actions [aria-disabled="true"] { opacity: .65; cursor: not-allowed; }
+.scalyn-api-unsaved { border: 1px solid #f2dc99; border-radius: 8px; padding: 12px; background: #fffaeb; color: #85480e; }
+.scalyn-wizard-body:has(.scalyn-api-config) > details {
+	margin: 24px 0 0;
+	padding: 16px;
+	border: 1px solid #eaecf0;
+	border-radius: 8px;
+	box-shadow: none;
+}
+.scalyn-wizard-body:has(.scalyn-api-config) > details > summary {
+	padding-inline-start: 30px;
+	background: url("../images/wizard/api-activity.svg") no-repeat left center;
+	color: #344054;
+	font-size: 13px;
+}
+.scalyn-smtp-reveal:hover { background-color: #eef5ff; }
+@media (max-width: 600px) {
+	.scalyn-api-sender-row { grid-template-columns: minmax(0, 1fr); gap: 0; }
+	.scalyn-api-actions { max-width: 100%; }
+	.scalyn-api-actions .button { min-height: 44px; white-space: normal; }
+}
+.scalyn-api-webhook-description { display: block; margin-top: 6px; font-weight: 400; color: #667085; font-size: 12px; line-height: 1.5; }
+.scalyn-api-webhook-summary strong { margin-inline-end: 6px; }
+.scalyn-wizard-body:has(.scalyn-api-config) { --scalyn-accent: #0066ff; }
+.scalyn-api-config > h2 { margin: 0 0 6px; font-size: 20px; line-height: 30px; color: #101828; }
+.scalyn-api-config > h2 + p { margin-top: 0; font-size: 14px; line-height: 22px; color: #475467; }

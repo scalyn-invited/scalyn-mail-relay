@@ -6,6 +6,28 @@
  */
 
 defined( 'ABSPATH' ) || exit;
+
+if ( $in_wizard ) {
+	$api_id           = 'brevo';
+	$api_name         = 'Brevo';
+	$api_prefix       = 'brevo';
+	$api_mark         = 'B';
+	$api_heading      = __( 'Configure Brevo', 'scalyn-mail-relay' );
+	$api_description  = __( 'Save your sender and API key here, then continue to connection verification. Saving changes the Brevo configuration used by this site.', 'scalyn-mail-relay' );
+	$api_sender_help  = __( 'Use a sender address authorized in Brevo.', 'scalyn-mail-relay' );
+	$api_sender_note  = __( 'Sender verification and domain authentication are configured in Brevo.', 'scalyn-mail-relay' );
+	$api_key_label    = __( 'API key', 'scalyn-mail-relay' );
+	$api_saved_label  = __( 'API key saved', 'scalyn-mail-relay' );
+	$api_empty_label  = __( 'No API key is stored yet.', 'scalyn-mail-relay' );
+	$api_action_label = __( 'API key action', 'scalyn-mail-relay' );
+	$api_new_label    = __( 'New API key', 'scalyn-mail-relay' );
+	$api_key_help     = __( 'Use a Brevo API key, not an SMTP key. Account-read and transactional sending access are required. Check Brevo authorized IP restrictions. The saved key is never displayed. Leave this blank when keeping or removing a key. Sender verification and domain authentication are configured in Brevo.', 'scalyn-mail-relay' );
+	$api_remove_help  = __( 'I confirm removal of the saved API key. This does not revoke the key at Brevo.', 'scalyn-mail-relay' );
+	$api_save_label   = __( 'Save Brevo configuration', 'scalyn-mail-relay' );
+	$api_placeholder  = __( 'Paste your Brevo API key', 'scalyn-mail-relay' );
+	require __DIR__ . '/wizard-api-provider.php';
+	return;
+}
 ?>
 <section class="<?php echo $in_wizard ? 'scalyn-wizard-provider-form' : 'scalyn-card'; ?>" aria-labelledby="scalyn-brevo-heading">
 	<h2 id="scalyn-brevo-heading"><?php echo esc_html( $in_wizard ? __( 'Configure Brevo', 'scalyn-mail-relay' ) : __( 'Brevo settings', 'scalyn-mail-relay' ) ); ?></h2>
@@ -43,7 +65,7 @@ defined( 'ABSPATH' ) || exit;
 				<option value="replace" <?php selected( $config['has_key'], false ); ?>><?php esc_html_e( 'Add or replace key', 'scalyn-mail-relay' ); ?></option>
 				<option value="remove"><?php esc_html_e( 'Remove saved key', 'scalyn-mail-relay' ); ?></option>
 			</select></p>
-			<p><label for="brevo-api-key"><?php esc_html_e( 'New API key (only for Add or replace)', 'scalyn-mail-relay' ); ?></label><br />
+			<p><label for="brevo-api-key"><?php esc_html_e( 'New API key', 'scalyn-mail-relay' ); ?></label><br />
 			<input id="brevo-api-key" name="api_key" type="password" maxlength="512" autocomplete="new-password" value="" aria-describedby="brevo-key-help" /></p>
 			<p id="brevo-key-help"><?php esc_html_e( 'Use a Brevo API key, not an SMTP key. Account-read and transactional sending access are required. Check Brevo authorized IP restrictions. The saved key is never displayed. Leave this blank when keeping or removing a key. Sender verification and domain authentication are configured in Brevo.', 'scalyn-mail-relay' ); ?></p>
 			<p><label><input type="checkbox" name="confirm_remove" value="1" /> <?php esc_html_e( 'I confirm removal of the saved API key. This does not revoke the key at Brevo.', 'scalyn-mail-relay' ); ?></label></p>

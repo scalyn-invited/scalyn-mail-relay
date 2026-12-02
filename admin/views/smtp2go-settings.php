@@ -6,6 +6,28 @@
  */
 
 defined( 'ABSPATH' ) || exit;
+
+if ( $in_wizard ) {
+	$api_id           = 'smtp2go';
+	$api_name         = 'SMTP2GO';
+	$api_prefix       = 's2g';
+	$api_mark         = 'S2';
+	$api_heading      = __( 'Configure SMTP2GO', 'scalyn-mail-relay' );
+	$api_description  = __( 'Save your sender and API key here, then continue to connection verification. Saving changes the SMTP2GO configuration used by this site.', 'scalyn-mail-relay' );
+	$api_sender_help  = __( 'Use a sender address authorized in SMTP2GO.', 'scalyn-mail-relay' );
+	$api_sender_note  = __( 'Sender verification and domain authentication are configured in SMTP2GO.', 'scalyn-mail-relay' );
+	$api_key_label    = __( 'API key', 'scalyn-mail-relay' );
+	$api_saved_label  = __( 'API key saved', 'scalyn-mail-relay' );
+	$api_empty_label  = __( 'No API key is stored yet.', 'scalyn-mail-relay' );
+	$api_action_label = __( 'API key action', 'scalyn-mail-relay' );
+	$api_new_label    = __( 'New API key', 'scalyn-mail-relay' );
+	$api_key_help     = __( 'Allow /email/send and /stats/email_cycle on your API key. The saved key is never displayed. Leave this blank when keeping or removing a key. Sender verification and domain authentication are configured in SMTP2GO.', 'scalyn-mail-relay' );
+	$api_remove_help  = __( 'I confirm removal of the saved API key. This does not revoke the key at SMTP2GO.', 'scalyn-mail-relay' );
+	$api_save_label   = __( 'Save SMTP2GO configuration', 'scalyn-mail-relay' );
+	$api_placeholder  = __( 'Paste your SMTP2GO API key', 'scalyn-mail-relay' );
+	require __DIR__ . '/wizard-api-provider.php';
+	return;
+}
 ?>
 <section class="<?php echo $in_wizard ? 'scalyn-wizard-provider-form' : 'scalyn-card'; ?>" aria-labelledby="scalyn-smtp2go-heading">
 	<h2 id="scalyn-smtp2go-heading"><?php echo esc_html( $in_wizard ? __( 'Configure SMTP2GO', 'scalyn-mail-relay' ) : __( 'SMTP2GO settings', 'scalyn-mail-relay' ) ); ?></h2>
@@ -43,7 +65,7 @@ defined( 'ABSPATH' ) || exit;
 				<option value="replace" <?php selected( $config['has_key'], false ); ?>><?php esc_html_e( 'Add or replace key', 'scalyn-mail-relay' ); ?></option>
 				<option value="remove"><?php esc_html_e( 'Remove saved key', 'scalyn-mail-relay' ); ?></option>
 			</select></p>
-			<p><label for="s2g-api-key"><?php esc_html_e( 'New API key (only for Add or replace)', 'scalyn-mail-relay' ); ?></label><br />
+			<p><label for="s2g-api-key"><?php esc_html_e( 'New API key', 'scalyn-mail-relay' ); ?></label><br />
 			<input id="s2g-api-key" name="api_key" type="password" maxlength="512" autocomplete="new-password" value="" aria-describedby="s2g-key-help" /></p>
 			<p id="s2g-key-help"><?php esc_html_e( 'Allow /email/send and /stats/email_cycle on your API key. The saved key is never displayed. Leave this blank when keeping or removing a key. Sender verification and domain authentication are configured in SMTP2GO.', 'scalyn-mail-relay' ); ?></p>
 			<p><label><input type="checkbox" name="confirm_remove" value="1" /> <?php esc_html_e( 'I confirm removal of the saved API key. This does not revoke the key at SMTP2GO.', 'scalyn-mail-relay' ); ?></label></p>
