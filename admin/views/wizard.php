@@ -28,7 +28,11 @@ $wizard_base_url = admin_url( 'admin.php?page=scalyn-mail-relay-wizard' );
 <div class="wrap scalyn-mail-relay scalyn-wizard">
 
 	<h1><?php esc_html_e( 'Setup Wizard', 'scalyn-mail-relay' ); ?></h1>
+	<a class="scalyn-wizard-exit" href="<?php echo esc_url( admin_url( 'admin.php?page=scalyn-mail-relay' ) ); ?>"><?php esc_html_e( 'Exit to dashboard', 'scalyn-mail-relay' ); ?></a>
 	<p class="scalyn-lead"><?php esc_html_e( 'Configure your mail provider in a few simple steps.', 'scalyn-mail-relay' ); ?></p>
+	<div class="scalyn-wizard-layout">
+	<div class="scalyn-wizard-panel">
+	<div class="scalyn-wizard-rail">
 	<p class="scalyn-wizard-progress">
 		<?php
 		/* translators: 1: current step, 2: total steps, 3: step label. */
@@ -36,6 +40,7 @@ $wizard_base_url = admin_url( 'admin.php?page=scalyn-mail-relay-wizard' );
 		?>
 	</p>
 
+	<progress value="<?php echo esc_attr( (string) $current_step ); ?>" max="<?php echo esc_attr( (string) $total_steps ); ?>" aria-label="<?php esc_attr_e( 'Setup progress', 'scalyn-mail-relay' ); ?>"></progress>
 	<nav class="scalyn-wizard-nav" aria-label="<?php esc_attr_e( 'Setup Wizard steps', 'scalyn-mail-relay' ); ?>">
 		<ol class="scalyn-wizard-steps">
 			<?php foreach ( $step_labels as $num => $label ) : ?>
@@ -59,8 +64,8 @@ $wizard_base_url = admin_url( 'admin.php?page=scalyn-mail-relay-wizard' );
 			<?php endforeach; ?>
 		</ol>
 	</nav>
+	</div>
 
-	<div class="scalyn-wizard-layout">
 	<div class="scalyn-wizard-body scalyn-card">
 		<?php
 		switch ( $current_step ) {
@@ -69,6 +74,7 @@ $wizard_base_url = admin_url( 'admin.php?page=scalyn-mail-relay-wizard' );
 				?>
 				<h2><?php esc_html_e( 'Welcome to Scalyn Mail Relay', 'scalyn-mail-relay' ); ?></h2>
 				<p><?php esc_html_e( 'Connect your mail provider, verify the connection, send a test email, and run an email health check. Finish with a configuration summary and recommended next steps.', 'scalyn-mail-relay' ); ?></p>
+				<h3><?php esc_html_e( 'What you will do', 'scalyn-mail-relay' ); ?></h3>
 				<ol class="scalyn-wizard-checklist">
 					<li><?php esc_html_e( 'Choose a mail provider', 'scalyn-mail-relay' ); ?></li>
 					<li><?php esc_html_e( 'Enter provider credentials', 'scalyn-mail-relay' ); ?></li>
@@ -122,6 +128,12 @@ $wizard_base_url = admin_url( 'admin.php?page=scalyn-mail-relay-wizard' );
 									/>
 									<span>
 										<strong><?php echo esc_html( $provider_label ); ?></strong>
+										<?php if ( in_array( $provider_key, array( 'smtp', 'brevo', 'sendgrid', 'postmark', 'smtp2go' ), true ) ) : ?>
+											<span class="scalyn-wizard-badge"><?php echo esc_html( 'smtp' === $provider_key ? __( 'SMTP server', 'scalyn-mail-relay' ) : __( 'HTTPS API', 'scalyn-mail-relay' ) ); ?></span>
+										<?php endif; ?>
+										<?php if ( $provider_key === $active_provider_id ) : ?>
+											<span class="scalyn-wizard-badge scalyn-wizard-badge--active"><?php esc_html_e( 'Active', 'scalyn-mail-relay' ); ?></span>
+										<?php endif; ?>
 										<span class="scalyn-provider-option__description">
 											<?php
 											echo esc_html(
@@ -348,6 +360,8 @@ $wizard_base_url = admin_url( 'admin.php?page=scalyn-mail-relay-wizard' );
 			case 4:
 				?>
 				<h2><?php esc_html_e( 'Verify Connection', 'scalyn-mail-relay' ); ?></h2>
+				<dl class="scalyn-wizard-facts"><dt><?php esc_html_e( 'Provider', 'scalyn-mail-relay' ); ?></dt><dd><?php echo esc_html( $registered_providers[ $active_provider_id ] ?? __( 'Unknown', 'scalyn-mail-relay' ) ); ?></dd><dt><?php esc_html_e( 'Last verified', 'scalyn-mail-relay' ); ?></dt><dd><?php echo esc_html( $settings->get_provider_verified_at() ?? __( 'Never for this configuration', 'scalyn-mail-relay' ) ); ?></dd></dl>
+				<h3><?php esc_html_e( 'What this test checks', 'scalyn-mail-relay' ); ?></h3>
 				<?php if ( 'brevo' === $active_provider_id ) : ?>
 					<p><?php esc_html_e( 'Check Brevo API account access without sending mail. This does not verify transactional activation, sender authorization, sending allowance or delivery.', 'scalyn-mail-relay' ); ?></p>
 				<?php elseif ( 'smtp2go' === $active_provider_id ) : ?>
@@ -457,7 +471,15 @@ $wizard_base_url = admin_url( 'admin.php?page=scalyn-mail-relay-wizard' );
 				?>
 				<h2><?php esc_html_e( 'Provider Configuration Complete', 'scalyn-mail-relay' ); ?></h2>
 				<p><?php esc_html_e( 'Review the recorded state before relying on site email. Reaching this step does not confirm that a test email arrived.', 'scalyn-mail-relay' ); ?></p>
-				<p><?php esc_html_e( 'Selected provider:', 'scalyn-mail-relay' ); ?> <strong><?php echo esc_html( $registered_providers[ $active_provider_id ] ?? __( 'Unknown', 'scalyn-mail-relay' ) ); ?></strong></p>
+				<h3><?php esc_html_e( 'Recorded state', 'scalyn-mail-relay' ); ?></h3>
+				<dl class="scalyn-wizard-facts">
+					<dt><?php esc_html_e( 'Selected provider:', 'scalyn-mail-relay' ); ?></dt><dd><?php echo esc_html( $registered_providers[ $active_provider_id ] ?? __( 'Unknown', 'scalyn-mail-relay' ) ); ?></dd>
+					<dt><?php esc_html_e( 'Connection test', 'scalyn-mail-relay' ); ?></dt><dd><?php echo esc_html( $settings->is_provider_verified() ? __( 'Passed', 'scalyn-mail-relay' ) : __( 'No current verification', 'scalyn-mail-relay' ) ); ?></dd>
+					<dt><?php esc_html_e( 'Test email', 'scalyn-mail-relay' ); ?></dt><dd><?php echo esc_html( $settings->has_accepted_test_email() ? __( 'Accepted by provider', 'scalyn-mail-relay' ) : __( 'No acceptance recorded', 'scalyn-mail-relay' ) ); ?></dd>
+				</dl>
+				<?php if ( current_user_can( \Scalyn\MailRelay\Core\Capabilities::VIEW_LOGS ) ) : ?>
+					<a href="<?php echo esc_url( admin_url( 'admin.php?page=scalyn-mail-relay-logs' ) ); ?>"><?php esc_html_e( 'Open email logs', 'scalyn-mail-relay' ); ?></a>
+				<?php endif; ?>
 				<?php if ( current_user_can( \Scalyn\MailRelay\Core\Capabilities::RUN_DIAGNOSTICS ) ) : ?>
 					<?php require __DIR__ . '/wizard-health.php'; ?>
 				<?php endif; ?>
@@ -497,6 +519,7 @@ $wizard_base_url = admin_url( 'admin.php?page=scalyn-mail-relay-wizard' );
 				<?php echo esc_html( 1 === $current_step ? __( 'Start setup', 'scalyn-mail-relay' ) : __( 'Continue', 'scalyn-mail-relay' ) ); ?> &rarr;
 			</a>
 		<?php endif; ?>
+	</div>
 	</div>
 	</div>
 	<?php require __DIR__ . '/wizard-help.php'; ?>

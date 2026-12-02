@@ -58,6 +58,13 @@ final class WizardViewTest extends TestCase {
 		return (string) ob_get_clean();
 	}
 
+	public function test_completion_exposes_recorded_verification_and_acceptance(): void {
+		$html = $this->render_view( 7 );
+		$this->assertStringContainsString( 'Recorded state', $html );
+		$this->assertStringContainsString( 'No acceptance recorded', $html );
+		$this->assertStringContainsString( 'No current verification', $html );
+	}
+
 	public function test_provider_hint_selects_only_registered_providers(): void {
 		$query = $_GET;
 		try {
