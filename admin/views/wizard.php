@@ -216,142 +216,126 @@ $wizard_base_url = admin_url( 'admin.php?page=scalyn-mail-relay-wizard' );
 					</div>
 				<?php endif; ?>
 
-				<p class="description"><?php esc_html_e( 'Saving SMTP login fields uses protected storage, normally a separate private site key outside the database. Back up WordPress files and database together; restores need the matching key. No manual server-key or cPanel setup is required on supported hosts.', 'scalyn-mail-relay' ); ?></p>
-				<form method="post" action="<?php echo esc_url( $wizard_base_url ); ?>">
+				<div class="scalyn-smtp-selected"><?php esc_html_e( 'Selected configuration', 'scalyn-mail-relay' ); ?> <strong>SMTP</strong></div>
+				<?php $show_smtp_submit = true; ?>
+<form id="scalyn-wizard-smtp-form" class="scalyn-smtp-form" method="post" action="<?php echo esc_url( $wizard_base_url ); ?>">
 					<?php wp_nonce_field( 'scalyn_wizard_step3' ); ?>
 					<?php \Scalyn\MailRelay\Admin\ConfigurationGuard::field( $settings ); ?>
 					<input type="hidden" name="wizard_step" value="3" />
 
-					<table class="form-table" role="presentation">
-						<tr<?php echo $has_error( 'host' ) ? ' class="scalyn-field-error"' : ''; ?>>
-							<th scope="row">
+					<section class="scalyn-smtp-section">
+						<h3><?php esc_html_e( 'Server', 'scalyn-mail-relay' ); ?></h3><p><?php esc_html_e( 'Where WordPress hands off outgoing mail.', 'scalyn-mail-relay' ); ?></p>
+						<div class="scalyn-smtp-server-row">
+							<div class="scalyn-smtp-field">
 								<label for="smtp_host"><?php esc_html_e( 'SMTP Host', 'scalyn-mail-relay' ); ?> <span class="description">(<?php esc_html_e( 'required', 'scalyn-mail-relay' ); ?>)</span></label>
-							</th>
-							<td>
 								<input
-									type="text"
-									id="smtp_host"
-									name="smtp[host]"
-									value="<?php echo esc_attr( $smtp_config['host'] ); ?>"
-									class="regular-text"
-									autocomplete="off"
+								type="text"
+								id="smtp_host"
+								name="smtp[host]"
+								value="<?php echo esc_attr( $smtp_config['host'] ); ?>"
+								class="regular-text"
+								autocomplete="off"
 								/>
 								<?php if ( $has_error( 'host' ) ) : ?>
-									<p class="description scalyn-error"><?php esc_html_e( 'SMTP host is required and must not contain invalid characters.', 'scalyn-mail-relay' ); ?></p>
+								<p class="description scalyn-error"><?php esc_html_e( 'SMTP host is required and must not contain invalid characters.', 'scalyn-mail-relay' ); ?></p>
 								<?php endif; ?>
-							</td>
-						</tr>
-						<tr<?php echo $has_error( 'port' ) ? ' class="scalyn-field-error"' : ''; ?>>
-							<th scope="row">
+							</div>
+							<div class="scalyn-smtp-field">
 								<label for="smtp_port"><?php esc_html_e( 'SMTP Port', 'scalyn-mail-relay' ); ?></label>
-							</th>
-							<td>
 								<input
-									type="number"
-									id="smtp_port"
-									name="smtp[port]"
-									value="<?php echo esc_attr( (string) $smtp_config['port'] ); ?>"
-									class="small-text"
-									min="1"
-									max="65535"
+								type="number"
+								id="smtp_port"
+								name="smtp[port]"
+								value="<?php echo esc_attr( (string) $smtp_config['port'] ); ?>"
+								class="small-text"
+								min="1"
+								max="65535"
 								/>
 								<?php if ( $has_error( 'port' ) ) : ?>
-									<p class="description scalyn-error"><?php esc_html_e( 'Port must be between 1 and 65535.', 'scalyn-mail-relay' ); ?></p>
+								<p class="description scalyn-error"><?php esc_html_e( 'Port must be between 1 and 65535.', 'scalyn-mail-relay' ); ?></p>
 								<?php endif; ?>
-							</td>
-						</tr>
-						<tr>
-							<th scope="row">
-								<label for="smtp_encryption"><?php esc_html_e( 'Encryption', 'scalyn-mail-relay' ); ?></label>
-							</th>
-							<td>
-								<select id="smtp_encryption" name="smtp[encryption]">
-									<option value="tls" <?php selected( $smtp_config['encryption'], 'tls' ); ?>><?php esc_html_e( 'TLS (STARTTLS) — Recommended', 'scalyn-mail-relay' ); ?></option>
-									<option value="ssl" <?php selected( $smtp_config['encryption'], 'ssl' ); ?>><?php esc_html_e( 'SSL / TLS (SMTPS)', 'scalyn-mail-relay' ); ?></option>
-									<option value="none" <?php selected( $smtp_config['encryption'], 'none' ); ?>><?php esc_html_e( 'None', 'scalyn-mail-relay' ); ?></option>
-								</select>
-							</td>
-						</tr>
-						<tr>
-							<th scope="row">
-								<label for="smtp_username"><?php esc_html_e( 'SMTP Username', 'scalyn-mail-relay' ); ?></label>
-							</th>
-							<td>
-								<input
-									type="text"
-									id="smtp_username"
-									name="smtp[username]"
-									value="<?php echo esc_attr( $smtp_config['username'] ); ?>"
-									class="regular-text"
-									autocomplete="username"
+							</div>
+						</div>
+						<div class="scalyn-smtp-field">
+							<label for="smtp_encryption"><?php esc_html_e( 'Encryption', 'scalyn-mail-relay' ); ?></label>
+							<select id="smtp_encryption" name="smtp[encryption]">
+							<option value="tls" <?php selected( $smtp_config['encryption'], 'tls' ); ?>><?php esc_html_e( 'TLS (STARTTLS) — Recommended', 'scalyn-mail-relay' ); ?></option>
+							<option value="ssl" <?php selected( $smtp_config['encryption'], 'ssl' ); ?>><?php esc_html_e( 'SSL / TLS (SMTPS)', 'scalyn-mail-relay' ); ?></option>
+							<option value="none" <?php selected( $smtp_config['encryption'], 'none' ); ?>><?php esc_html_e( 'None', 'scalyn-mail-relay' ); ?></option>
+							</select>
+						</div>
+					</section>
+					<section class="scalyn-smtp-section">
+						<h3><?php esc_html_e( 'Authentication', 'scalyn-mail-relay' ); ?></h3><p><?php esc_html_e( 'Leave both fields blank to keep the saved login.', 'scalyn-mail-relay' ); ?></p>
+						<div class="scalyn-smtp-field">
+							<label for="smtp_username"><?php esc_html_e( 'SMTP Username', 'scalyn-mail-relay' ); ?></label>
+							<input
+							type="text"
+							id="smtp_username"
+							name="smtp[username]"
+							value="<?php echo esc_attr( $smtp_config['username'] ); ?>"
+							class="regular-text"
+							autocomplete="username"
+							/>
+							<p class="description"><?php esc_html_e( 'The saved username is never displayed. Leave username and password blank to keep the saved login. Enter both to replace an unreadable login.', 'scalyn-mail-relay' ); ?></p>
+						</div>
+						<div class="scalyn-smtp-field">
+							<label for="smtp_password"><?php esc_html_e( 'SMTP Password', 'scalyn-mail-relay' ); ?></label>
+							<div class="scalyn-smtp-password"><input
+								type="password"
+								id="smtp_password"
+								name="smtp[password]"
+								value=""
+								class="regular-text"
+								autocomplete="new-password"
 								/>
-								<p class="description"><?php esc_html_e( 'The saved username is never displayed. Leave username and password blank to keep the saved login. Enter both to replace an unreadable login.', 'scalyn-mail-relay' ); ?></p>
-							</td>
-						</tr>
-						<tr<?php echo $has_error( 'password' ) ? ' class="scalyn-field-error"' : ''; ?>>
-							<th scope="row">
-								<label for="smtp_password"><?php esc_html_e( 'SMTP Password', 'scalyn-mail-relay' ); ?></label>
-							</th>
-							<td>
-								<input
-									type="password"
-									id="smtp_password"
-									name="smtp[password]"
-									value=""
-									class="regular-text"
-									autocomplete="new-password"
-								/>
-								<p class="description">
-									<?php if ( $smtp_has_password ) : ?>
-										<?php esc_html_e( 'A password is currently stored. Leave blank to keep it unchanged.', 'scalyn-mail-relay' ); ?>
-									<?php else : ?>
-										<?php esc_html_e( 'Leave blank if no authentication is required.', 'scalyn-mail-relay' ); ?>
-									<?php endif; ?>
-								</p>
-								<?php if ( $has_error( 'password' ) ) : ?>
-									<p class="description scalyn-error"><?php esc_html_e( 'A password is required when a username is provided.', 'scalyn-mail-relay' ); ?></p>
-								<?php endif; ?>
-							</td>
-						</tr>
-						<tr>
-							<th scope="row">
+								<button type="button" class="scalyn-smtp-reveal" aria-controls="smtp_password" aria-pressed="false" aria-label="<?php esc_attr_e( 'Show password', 'scalyn-mail-relay' ); ?>"><span class="screen-reader-text"><?php esc_html_e( 'Show password', 'scalyn-mail-relay' ); ?></span></button>
+							</div>
+							<p class="description">
+							<?php if ( $smtp_has_password ) : ?>
+								<?php esc_html_e( 'A password is currently stored. Leave blank to keep it unchanged.', 'scalyn-mail-relay' ); ?>
+							<?php else : ?>
+								<?php esc_html_e( 'Leave blank if no authentication is required.', 'scalyn-mail-relay' ); ?>
+							<?php endif; ?>
+							</p>
+							<?php if ( $has_error( 'password' ) ) : ?>
+							<p class="description scalyn-error"><?php esc_html_e( 'A password is required when a username is provided.', 'scalyn-mail-relay' ); ?></p>
+							<?php endif; ?>
+						</div>
+					</section>
+					<section class="scalyn-smtp-section">
+						<h3><?php esc_html_e( 'Sender', 'scalyn-mail-relay' ); ?></h3><p><?php esc_html_e( 'How outgoing email is addressed.', 'scalyn-mail-relay' ); ?></p>
+						<div class="scalyn-smtp-sender-row">
+							<div class="scalyn-smtp-field">
 								<label for="smtp_from_name"><?php esc_html_e( 'From Name', 'scalyn-mail-relay' ); ?></label>
-							</th>
-							<td>
 								<input
-									type="text"
-									id="smtp_from_name"
-									name="smtp[from_name]"
-									value="<?php echo esc_attr( $smtp_config['from_name'] ); ?>"
-									class="regular-text"
+								type="text"
+								id="smtp_from_name"
+								name="smtp[from_name]"
+								value="<?php echo esc_attr( $smtp_config['from_name'] ); ?>"
+								class="regular-text"
 								/>
 								<p class="description"><?php esc_html_e( 'Optional display name for outgoing emails.', 'scalyn-mail-relay' ); ?></p>
-							</td>
-						</tr>
-						<tr<?php echo $has_error( 'from_email' ) ? ' class="scalyn-field-error"' : ''; ?>>
-							<th scope="row">
+							</div>
+							<div class="scalyn-smtp-field">
 								<label for="smtp_from_email"><?php esc_html_e( 'From Email Address', 'scalyn-mail-relay' ); ?> <span class="description">(<?php esc_html_e( 'required', 'scalyn-mail-relay' ); ?>)</span></label>
-							</th>
-							<td>
 								<input
-									type="email"
-									id="smtp_from_email"
-									name="smtp[from_email]"
-									value="<?php echo esc_attr( $smtp_config['from_email'] ); ?>"
-									class="regular-text"
+								type="email"
+								id="smtp_from_email"
+								name="smtp[from_email]"
+								value="<?php echo esc_attr( $smtp_config['from_email'] ); ?>"
+								class="regular-text"
 								/>
 								<?php if ( $has_error( 'from_email' ) ) : ?>
-									<p class="description scalyn-error"><?php esc_html_e( 'A valid sender email address is required.', 'scalyn-mail-relay' ); ?></p>
+								<p class="description scalyn-error"><?php esc_html_e( 'A valid sender email address is required.', 'scalyn-mail-relay' ); ?></p>
 								<?php endif; ?>
-							</td>
-						</tr>
-					</table>
-
-					<p class="submit">
-						<button type="submit" class="button button-primary">
-							<?php esc_html_e( 'Save SMTP Settings', 'scalyn-mail-relay' ); ?>
-						</button>
-					</p>
+							</div>
+						</div>
+					</section>
+					<div class="scalyn-smtp-storage">
+						<strong><?php esc_html_e( 'Credentials are stored securely', 'scalyn-mail-relay' ); ?></strong>
+						<p class="description"><?php esc_html_e( 'Saving SMTP login fields uses protected storage, normally a separate private site key outside the database. Back up WordPress files and database together; restores need the matching key. No manual server-key or cPanel setup is required on supported hosts.', 'scalyn-mail-relay' ); ?></p>
+					</div>
 				</form>
 				<?php
 				break;
@@ -514,6 +498,9 @@ $wizard_base_url = admin_url( 'admin.php?page=scalyn-mail-relay-wizard' );
 		// Show Next button only on non-form steps. Steps 2 and 3 have forms with submit buttons.
 		$has_form = ( 2 === $current_step || 3 === $current_step );
 		?>
+		<?php if ( ! empty( $show_smtp_submit ) ) : ?>
+			<button type="submit" form="scalyn-wizard-smtp-form" class="button button-primary scalyn-wizard-btn--next"><?php esc_html_e( 'Save SMTP Settings', 'scalyn-mail-relay' ); ?></button>
+		<?php endif; ?>
 		<?php if ( ! empty( $show_provider_submit ) ) : ?>
 			<button type="submit" form="scalyn-wizard-provider-form" class="button button-primary scalyn-wizard-btn scalyn-wizard-btn--next">
 				<?php esc_html_e( 'Save and continue', 'scalyn-mail-relay' ); ?> <span aria-hidden="true">&rarr;</span>

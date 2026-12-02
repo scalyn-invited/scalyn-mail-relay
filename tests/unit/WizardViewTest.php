@@ -170,6 +170,10 @@ final class WizardViewTest extends TestCase {
 	}
 
 	public function test_smtp_form_keeps_password_empty_and_test_actions_explicit(): void {
+		$smtp_html = $this->render_view( 3 );
+		$this->assertStringContainsString( 'id="scalyn-wizard-smtp-form"', $smtp_html );
+		$this->assertStringContainsString( 'form="scalyn-wizard-smtp-form"', $smtp_html );
+		$this->assertStringContainsString( 'aria-controls="smtp_password"', $smtp_html );
 		$output = $this->render_view( 3 );
 		$this->assertMatchesRegularExpression( '/id="smtp_password"\s+name="smtp\[password\]"\s+value=""/', $output );
 		foreach ( array( 3, 4, 5 ) as $step ) {

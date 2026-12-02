@@ -6,6 +6,17 @@
 
 ( function() {
 	'use strict';
+	document.addEventListener( 'click', function( event ) {
+		const toggle = event.target.closest( '.scalyn-smtp-reveal' );
+		if ( ! toggle ) {
+			return;
+		}
+		const input = document.getElementById( toggle.getAttribute( 'aria-controls' ) );
+		const show = input.type === 'password';
+		input.type = show ? 'text' : 'password';
+		toggle.setAttribute( 'aria-pressed', String( show ) );
+	} );
+
 
 	/**
 	 * Upper bound on how long a diagnostics request may stay pending before the

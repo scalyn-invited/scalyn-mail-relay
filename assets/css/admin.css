@@ -684,3 +684,26 @@
 	color: #85480e;
 }
 .scalyn-provider-warning .dashicons { flex: none; font-size: 16px; color: #a95c00; }
+
+.scalyn-smtp-selected { display: flex; gap: 10px; padding: 10px 14px 10px 40px; background: #f9fafb url("../images/wizard/server.svg") no-repeat 14px center; border: 1px solid #eaecf0; border-radius: 8px; margin: 24px 0; }
+.scalyn-smtp-section { border-top: 1px solid #eaecf0; padding-top: 20px; margin-top: 24px; }
+.scalyn-smtp-section h3 { font-size: 14px; margin: 0 0 2px; }
+.scalyn-smtp-section > p { font-size: 13px; margin: 0 0 16px; color: #667085; }
+.scalyn-smtp-field { min-width: 0; margin-bottom: 16px; }
+.scalyn-smtp-field > label { display: block; margin-bottom: 6px; font-weight: 500; }
+.scalyn-smtp-server-row { display: grid; grid-template-columns: minmax(0, 1fr) 120px; gap: 16px; }
+.scalyn-smtp-sender-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.scalyn-wizard-body .scalyn-smtp-field input, .scalyn-wizard-body .scalyn-smtp-field select { width: 100%; max-width: none; min-height: 40px; border: 1px solid #d0d5dd; border-radius: 8px; }
+.scalyn-smtp-field #smtp_host { padding-left: 36px; background: white url("../images/wizard/globe.svg") no-repeat 12px center; }
+.scalyn-smtp-field #smtp_encryption { padding-left: 36px; background-image: url("../images/wizard/lock.svg"); background-position: 12px center; background-repeat: no-repeat; }
+.scalyn-smtp-storage { border: 1px solid #c7daff; border-radius: 8px; padding: 12px 14px 12px 40px; background: #f5f8ff url("../images/wizard/lock1.svg") no-repeat 14px 14px; color: #1849a9; font-size: 13px; }
+.scalyn-smtp-storage p.description { color: inherit; margin-bottom: 0; }
+@media (max-width: 600px) {
+	.scalyn-smtp-server-row, .scalyn-smtp-sender-row { grid-template-columns: minmax(0, 1fr); gap: 0; }
+}
+.scalyn-smtp-password { position: relative; }
+.scalyn-wizard-body .scalyn-smtp-password input { padding-right: 44px; }
+.scalyn-smtp-reveal { position: absolute; inset-block: 0; inset-inline-end: 0; width: 44px; border: 0; border-radius: 8px; background: transparent url("../images/wizard/eye.svg") no-repeat center; cursor: pointer; }
+.scalyn-smtp-reveal:focus-visible { outline: 2px solid #0665df; outline-offset: 2px; }
+.scalyn-smtp-reveal[aria-pressed="true"] { background-color: #eef5ff; }
+.scalyn-smtp-field:has(.scalyn-error) input { border-color: #d92d20; }
