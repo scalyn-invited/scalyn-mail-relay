@@ -5,7 +5,7 @@ use Scalyn\MailRelay\Core\Capabilities;
 
 /** Presentation regressions; controller tests own state and submission rules. */
 final class WizardViewTest extends TestCase {
-	private function render_view( int $step, string $provider = 'smtp', bool $ready = false, ?array $result = null, bool $named = false, bool $saved_login = true, bool $provider_lock = false ): string {
+	private function render_view( int $step, string $provider = 'smtp', bool $ready = false, ?array $result = null, bool $named = false, bool $saved_login = true, bool $provider_lock = false, array $evidence = array() ): string {
 		$current_step = $step;
 		$total_steps = 7;
 		$step_labels = array( 1 => 'Welcome', 2 => 'Choose Provider', 3 => 'Configure Provider', 4 => 'Verify Connection', 5 => 'Send Test Email', 6 => 'Health Check', 7 => 'Completion' );
@@ -57,10 +57,50 @@ final class WizardViewTest extends TestCase {
 		if ( $provider_lock ) {
 			$GLOBALS['_test_wp_options'][\Scalyn\MailRelay\Agency\AgencyRepository::OPTION] = array( 'managed' => true, 'providers' => true );
 		}
+		$connection = \Scalyn\MailRelay\Admin\WizardConnectionPresenter::present(
+			$provider, $registered_providers[$provider] ?? ( 'smtp2go' === $provider ? 'SMTP2GO' : ucfirst($provider) ),
+			array('from_email'=>'sender@example.test','has_key'=>$ready,'has_username'=>$saved_login,'has_password'=>$saved_login),
+			$evidence, $result
+		);
+		if ( 4 === $step && 'passed' === ( $evidence['status'] ?? '' ) ) {
+			$settings->mark_provider_verified();
+		}
 		ob_start();
 		require SCALYN_MAIL_RELAY_PATH . 'admin/views/wizard.php';
 		$GLOBALS['_test_wp_options'] = $prior_options;
 		return (string) ob_get_clean();
+	}
+
+	public function test_connection_states_preserve_scope_and_hide_credentials(): void {
+		foreach ( array( 'smtp', 'brevo', 'smtp2go', 'sendgrid', 'postmark' ) as $provider ) {
+			foreach ( array( 'unknown', 'passed', 'failed', 'stale' ) as $status ) {
+				$html = $this->render_view( 4, $provider, true, evidence: array( 'status' => $status, 'checked_at' => '2026-12-02 01:02:03.000000' ) );
+				$this->assertStringContainsString( 'scalyn-connection-result--' . $status, $html );
+				$this->assertStringContainsString( 'id="scalyn-connection-test"', $html );
+				$this->assertStringNotContainsString( 'sender@example.test', $html );
+				$this->assertStringNotContainsString( 'synthetic_credential', $html );
+				$this->assertSame( 'unknown' !== $status, str_contains( $html, '2026-12-02 01:02:03 UTC' ) );
+				$this->assertSame( 'smtp' !== $provider, str_contains( $html, 'What it does not verify' ) );
+				$this->assertSame( 'passed' === $status, str_contains( $html, 'step=5' ) );
+			}
+		}
+	}
+
+	public function test_latest_failure_does_not_reuse_previous_pass_or_timestamp(): void {
+		$html = $this->render_view( 4, 'smtp', true, array( 'success' => false, 'message' => 'Connection failed safely.' ), evidence: array( 'status' => 'passed', 'checked_at' => '2026-12-01 01:02:03' ) );
+		$this->assertStringContainsString( 'scalyn-connection-result--failed', $html );
+		$this->assertStringContainsString( 'Edit SMTP settings', $html );
+		$this->assertStringNotContainsString( '2026-12-01', $html );
+		$this->assertStringNotContainsString( 'scalyn-connection-result--passed', $html );
+	}
+
+	public function test_connection_presenter_only_returns_public_fields(): void {
+		$data = \Scalyn\MailRelay\Admin\WizardConnectionPresenter::present( 'smtp', 'SMTP', array( 'username' => 'private-login', 'password' => 'private-secret', 'from_email' => 'private-person@example.test', 'has_username' => true, 'has_password' => false ), array( 'status' => 'invalid', 'checked_at' => 'invalid' ), null );
+		$this->assertSame( 'unknown', $data['status'] );
+		$this->assertSame( '', $data['timestamp'] );
+		$this->assertSame( 'example.test', $data['domain'] );
+		$this->assertSame( 'Username saved; no password saved', $data['credential'] );
+		$this->assertStringNotContainsString( 'private-', json_encode( $data ) );
 	}
 
 	public function test_completion_exposes_recorded_verification_and_acceptance(): void {

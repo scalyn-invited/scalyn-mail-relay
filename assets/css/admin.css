@@ -824,3 +824,50 @@
 .scalyn-wizard-body:has(.scalyn-api-config) { --scalyn-accent: #0066ff; }
 .scalyn-api-config > h2 { margin: 0 0 6px; font-size: 20px; line-height: 30px; color: #101828; }
 .scalyn-api-config > h2 + p { margin-top: 0; font-size: 14px; line-height: 22px; color: #475467; }
+
+/* Wizard step 4: explicit connection testing and scoped evidence. */
+.scalyn-wizard-body:has(.scalyn-verification) { --scalyn-accent: #0066ff; }
+.scalyn-verification > h2 { margin: 0 0 6px; color: #101828; font-size: 20px; line-height: 30px; }
+.scalyn-verification .scalyn-verification-intro { margin: 0 0 24px; color: #475467; font-size: 14px; line-height: 22px; }
+.scalyn-mail-relay .scalyn-wizard-body dl.scalyn-connection-facts { display: grid; grid-template-columns: 140px minmax(0, 1fr); gap: 0; margin: 0 0 24px; padding: 0; border: 1px solid #eaecf0; border-radius: 8px; overflow: hidden; background: #fff; }
+.scalyn-connection-facts dt, .scalyn-connection-facts dd { margin: 0; padding: 12px 16px; border-bottom: 1px solid #eaecf0; font-size: 13px; line-height: 20px; overflow-wrap: anywhere; }
+.scalyn-connection-facts dt { color: #667085; font-weight: 400; background: #f9fafb; }
+.scalyn-connection-facts dd { color: #344054; }
+.scalyn-connection-facts dt:last-of-type, .scalyn-connection-facts dd:last-of-type { border-bottom: 0; }
+.scalyn-connection-badge { display: inline-block; border-radius: 16px; padding: 2px 8px; background: #f2f4f7; color: #475467; font-size: 12px; font-weight: 500; }
+.scalyn-connection-badge--passed { background: #ecfdf3; color: #027a48; }
+.scalyn-connection-badge--failed { background: #fef3f2; color: #b42318; }
+.scalyn-connection-badge--stale { background: #fffaeb; color: #85480e; }
+.scalyn-connection-time { display: block; margin-top: 4px; color: #667085; font-size: 12px; }
+.scalyn-connection-scope { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; border: 1px solid #eaecf0; border-radius: 8px; padding: 16px; margin-bottom: 20px; background: #f9fafb; }
+.scalyn-connection-scope h3 { margin: 0 0 12px; font-size: 13px; color: #344054; }
+.scalyn-connection-scope ul { margin: 0; padding: 0; list-style: none; }
+.scalyn-connection-scope li { padding-left: 24px; margin: 8px 0; font-size: 12px; line-height: 18px; color: #475467; background: url("../images/wizard/connection-check.svg") no-repeat left 1px / 16px; }
+.scalyn-connection-scope .scalyn-connection-limits li { background-image: url("../images/wizard/connection-minus.svg"); }
+.scalyn-connection-callout { padding: 14px 16px 14px 42px; margin-bottom: 24px; border: 1px solid #b2ddff; border-radius: 8px; background: #eff8ff url("../images/wizard/api-info.svg") no-repeat 16px 16px; color: #175cd3; font-size: 13px; }
+.scalyn-connection-callout p { margin: 4px 0 0; font-size: 12px; }
+#scalyn-connection-test { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin: 0 0 24px; }
+#scalyn-connection-test > span { color: #667085; font-size: 12px; }
+#scalyn-connection-test .button { display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; min-height: 38px; line-height: 20px; }
+.scalyn-connection-test-icon { width: 16px; height: 16px; background: url("../images/wizard/connection-retry.svg") center / contain no-repeat; }
+.button-primary .scalyn-connection-test-icon { background-image: url("../images/wizard/connection-plug.svg"); }
+.scalyn-connection-result { display: flex; align-items: flex-start; gap: 12px; padding: 20px; border: 1px dashed #d0d5dd; border-radius: 8px; background: #f9fafb; color: #475467; }
+.scalyn-connection-result > div { min-width: 0; }
+.scalyn-connection-result h3 { margin: 0 0 6px; color: inherit; font-size: 14px; }
+.scalyn-connection-result h4 { margin: 16px 0 4px; color: inherit; font-size: 13px; }
+.scalyn-connection-result p { margin: 0 0 8px; font-size: 13px; line-height: 20px; overflow-wrap: anywhere; }
+.scalyn-connection-result p:last-child { margin-bottom: 0; }
+.scalyn-connection-result-icon { flex: 0 0 20px; width: 20px; height: 20px; background: url("../images/wizard/connection-activity.svg") center / contain no-repeat; }
+.scalyn-connection-result--passed { border: 1px solid #abefc6; background: #ecfdf3; color: #067647; }
+.scalyn-connection-result--passed .scalyn-connection-result-icon { background-image: url("../images/wizard/connection-passed.svg"); }
+.scalyn-connection-result--failed { border: 1px solid #fecdca; background: #fef3f2; color: #b42318; }
+.scalyn-connection-result--failed .scalyn-connection-result-icon { background-image: url("../images/wizard/connection-failed.svg"); }
+.scalyn-connection-result--stale { border: 1px solid #fedf89; background: #fffaeb; color: #85480e; }
+.scalyn-connection-pending { color: #175cd3; }
+@media (max-width: 600px) {
+ .scalyn-mail-relay .scalyn-wizard-body dl.scalyn-connection-facts { grid-template-columns: 105px minmax(0, 1fr); }
+ .scalyn-connection-facts dt, .scalyn-connection-facts dd { padding: 10px; }
+ .scalyn-connection-scope { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+ #scalyn-connection-test .button { min-height: 44px; }
+ .scalyn-connection-result { padding: 16px; }
+}

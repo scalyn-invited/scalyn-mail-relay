@@ -40,3 +40,32 @@ changes require no database migration.
   run of committed baseline 207fd79 reproduced the same 51 failing test cases.
 - Browser fixtures used synthetic data and isolated WordPress stubs. Live provider
   acceptance and Jay's WordPress review remain separate acceptance steps.
+
+## Step 4 connection verification
+
+The verification screen summarizes the selected provider and saved credential
+presence without rendering stored usernames, passwords, or API tokens. SMTP
+shows only the sending domain. API providers list the exact scope and limits of
+their existing connection tests, with permission guidance for SMTP2GO and Live
+server guidance for Postmark.
+
+Results come from the existing connection-evidence service for the current
+configuration. Passed, failed, stale, and unavailable states remain distinct;
+legacy timestamps from successful sends are not presented as connection tests.
+The latest explicit test result takes precedence over older evidence and is not
+assigned an older timestamp. Failure guidance links back to provider settings.
+
+Testing remains a nonce-protected native POST with the existing configuration
+revision guard. JavaScript supplies pending feedback and prevents repeated
+submission; browser back navigation restores the control. No test runs on page
+load and this step sends no email. Continue is disabled until the existing
+provider-verification navigation requirement is satisfied. No database,
+provider, capability, or retention contracts change.
+
+Step 4 validation: 89 focused tests passed with 663 assertions; PHP lint passed
+for 405 source/test files. Full WPCS, JavaScript syntax, and diff checks passed.
+Forty isolated browser fixture combinations covered five providers, four result
+states, and desktop/mobile widths, plus busy-state and intercepted POST checks.
+The full suite ran 2,196 tests with 37 errors and 14 failures; the same 51 failing
+case names appear in the recorded baseline. Live WordPress/provider execution
+and Jay's acceptance remain unverified.

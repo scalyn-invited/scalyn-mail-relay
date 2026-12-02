@@ -356,48 +356,9 @@ $wizard_base_url = admin_url( 'admin.php?page=scalyn-mail-relay-wizard' );
 
 			// -----------------------------------------------------------------
 			case 4:
-				?>
-				<h2><?php esc_html_e( 'Verify Connection', 'scalyn-mail-relay' ); ?></h2>
-				<dl class="scalyn-wizard-facts"><dt><?php esc_html_e( 'Provider', 'scalyn-mail-relay' ); ?></dt><dd><?php echo esc_html( $registered_providers[ $active_provider_id ] ?? __( 'Unknown', 'scalyn-mail-relay' ) ); ?></dd><dt><?php esc_html_e( 'Last verified', 'scalyn-mail-relay' ); ?></dt><dd><?php echo esc_html( $settings->get_provider_verified_at() ?? __( 'Never for this configuration', 'scalyn-mail-relay' ) ); ?></dd></dl>
-				<h3><?php esc_html_e( 'What this test checks', 'scalyn-mail-relay' ); ?></h3>
-				<?php if ( 'brevo' === $active_provider_id ) : ?>
-					<p><?php esc_html_e( 'Check Brevo API account access without sending mail. This does not verify transactional activation, sender authorization, sending allowance or delivery.', 'scalyn-mail-relay' ); ?></p>
-				<?php elseif ( 'smtp2go' === $active_provider_id ) : ?>
-					<p><?php esc_html_e( 'Check API read access without sending mail. Allow /stats/email_cycle on your SMTP2GO key. This does not verify sending permission, sender authorization or delivery.', 'scalyn-mail-relay' ); ?></p>
-				<?php elseif ( 'postmark' === $active_provider_id ) : ?>
-					<p><?php esc_html_e( 'Check the Postmark Server API token and Live server type without sending email. This does not verify sender authorization, sending allowance or delivery. Sandbox servers are not supported.', 'scalyn-mail-relay' ); ?></p>
-				<?php elseif ( 'sendgrid' === $active_provider_id ) : ?>
-					<p><?php esc_html_e( 'Validate the SendGrid key and request format in sandbox mode. No email is sent, and this does not prove real-send permission or recipient delivery.', 'scalyn-mail-relay' ); ?></p>
-				<?php else : ?>
-					<p><?php esc_html_e( 'Test the connection to your SMTP server. No email is sent during this step.', 'scalyn-mail-relay' ); ?></p>
-				<?php endif; ?>
-
-				<?php if ( is_array( $conn_result ) ) : ?>
-					<?php if ( $conn_result['success'] ) : ?>
-						<div class="notice notice-success inline">
-							<p><?php echo esc_html( $conn_result['message'] ); ?></p>
-						</div>
-					<?php else : ?>
-						<div class="notice notice-error inline">
-							<p><?php echo esc_html( $conn_result['message'] ); ?></p>
-						</div>
-					<?php endif; ?>
-				<?php endif; ?>
-
-				<form method="post" action="<?php echo esc_url( $wizard_base_url ); ?>">
-					<?php wp_nonce_field( 'scalyn_wizard_step4' ); ?>
-					<?php \Scalyn\MailRelay\Admin\ConfigurationGuard::field( $settings ); ?>
-					<input type="hidden" name="wizard_step" value="4" />
-					<p>
-						<button type="submit" class="button button-primary">
-							<?php esc_html_e( 'Run Connection Test', 'scalyn-mail-relay' ); ?>
-						</button>
-					</p>
-				</form>
-				<?php
+				require __DIR__ . '/wizard-connection.php';
 				break;
 
-			// -----------------------------------------------------------------
 			case 5:
 				?>
 				<h2><?php esc_html_e( 'Send Test Email', 'scalyn-mail-relay' ); ?></h2>
@@ -539,7 +500,9 @@ $wizard_base_url = admin_url( 'admin.php?page=scalyn-mail-relay-wizard' );
 				<?php esc_html_e( 'Save and continue', 'scalyn-mail-relay' ); ?> <span aria-hidden="true">&rarr;</span>
 			</button>
 		<?php endif; ?>
-		<?php if ( $current_step < $total_steps && ! $has_form ) : ?>
+		<?php if ( 4 === $current_step && ! $settings->is_provider_verified() ) : ?>
+			<button type="button" class="button scalyn-wizard-btn scalyn-wizard-btn--next" disabled><?php esc_html_e( 'Continue', 'scalyn-mail-relay' ); ?> &rarr;</button>
+		<?php elseif ( $current_step < $total_steps && ! $has_form ) : ?>
 			<a href="<?php echo esc_url( add_query_arg( 'step', $current_step + 1, $wizard_base_url ) ); ?>" class="button button-primary scalyn-wizard-btn scalyn-wizard-btn--next">
 				<?php echo esc_html( 1 === $current_step ? __( 'Start setup', 'scalyn-mail-relay' ) : __( 'Continue', 'scalyn-mail-relay' ) ); ?> &rarr;
 			</a>

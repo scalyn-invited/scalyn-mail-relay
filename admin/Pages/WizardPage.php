@@ -109,6 +109,23 @@ final class WizardPage {
 
 		// Step 4 connection test result (from previous POST).
 		$conn_result = $this->consume_transient( 'conn' );
+		$connection  = null;
+		if ( 4 === $current_step ) {
+			$public_config = match ( $active_provider_id ) {
+				'brevo' => $settings->get_brevo_settings(),
+				'smtp2go' => $settings->get_smtp2go_settings(),
+				'sendgrid' => $settings->get_sendgrid_settings(),
+				'postmark' => $settings->get_postmark_settings(),
+				default => $smtp_raw,
+			};
+			$connection = \Scalyn\MailRelay\Admin\WizardConnectionPresenter::present(
+				$active_provider_id,
+				$registered_providers[ $active_provider_id ] ?? __( 'Unknown', 'scalyn-mail-relay' ),
+				$public_config,
+				$container->get( \Scalyn\MailRelay\Core\ConnectionVerification::class )->current(),
+				$conn_result
+			);
+		}
 
 		// Step 5 test email result (from previous POST).
 		$email_result = $this->consume_transient( 'email' );

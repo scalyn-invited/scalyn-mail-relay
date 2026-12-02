@@ -16,6 +16,9 @@ $wizard_help = array(
 	6 => array( __( 'Understand your health score', 'scalyn-mail-relay' ), __( 'Run the check after saving your provider settings. Review warnings and unknown results in Diagnostics. A completed run can still contain failed or unavailable checks; the score is not proof of delivery.', 'scalyn-mail-relay' ) ),
 	7 => array( __( 'Next: review recommendations', 'scalyn-mail-relay' ), __( 'Review diagnostic findings and address warnings with your provider. Check the receiving inbox for your test email and use Email Logs to investigate missing messages. Completing setup does not confirm recipient delivery or inbox placement.', 'scalyn-mail-relay' ) ),
 );
+if ( 4 === $current_step && isset( $connection ) ) {
+	$wizard_help[4][1] = $connection['description'] . ' ' . __( 'DNS authentication is checked separately in Diagnostics.', 'scalyn-mail-relay' );
+}
 ?>
 <aside class="scalyn-card scalyn-wizard-help" aria-labelledby="scalyn-wizard-help-title">
 	<p class="scalyn-wizard-eyebrow"><?php esc_html_e( 'Setup guidance', 'scalyn-mail-relay' ); ?></p>

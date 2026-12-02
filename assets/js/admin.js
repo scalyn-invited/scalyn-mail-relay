@@ -398,6 +398,28 @@
 		} );
 	}
 
+	function initConnectionTest() {
+		var form = document.getElementById( 'scalyn-connection-test' );
+		if ( ! form ) { return; }
+		var button = form.querySelector( 'button[type="submit"]' );
+		var label = button.querySelector( '[data-connection-button-label]' );
+		var original = label.textContent;
+		var pending = document.querySelector( '.scalyn-connection-pending' );
+		form.addEventListener( 'submit', function ( event ) {
+			if ( button.disabled ) { event.preventDefault(); return; }
+			button.disabled = true;
+			label.textContent = button.dataset.testingLabel;
+			form.setAttribute( 'aria-busy', 'true' );
+			pending.hidden = false;
+		} );
+		window.addEventListener( 'pageshow', function () {
+			button.disabled = false;
+			label.textContent = original;
+			form.removeAttribute( 'aria-busy' );
+			pending.hidden = true;
+		} );
+	}
+
 	function initAdmin() {
 		const reportScope = document.getElementById( 'report-provider-scope' );
 		const reportProvider = document.getElementById( 'report-provider' );
@@ -439,6 +461,7 @@
 			updateRouting();
 		}
 		initApiWizard();
+		initConnectionTest();
 		initDiagnosticsButton();
 		initTimelineDrawer();
 	}
