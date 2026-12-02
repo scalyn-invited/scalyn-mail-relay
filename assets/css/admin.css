@@ -707,3 +707,17 @@
 .scalyn-smtp-reveal:focus-visible { outline: 2px solid #0665df; outline-offset: 2px; }
 .scalyn-smtp-reveal[aria-pressed="true"] { background-color: #eef5ff; }
 .scalyn-smtp-field:has(.scalyn-error) input { border-color: #d92d20; }
+.scalyn-smtp-saved {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	margin-inline-start: 10px;
+	padding: 3px 10px;
+	border: 1px solid #79bd9f;
+	border-radius: 6px;
+	background: #e6f6ee;
+	color: #075b35;
+	font-size: 12px;
+	font-weight: 700;
+	vertical-align: middle;
+}

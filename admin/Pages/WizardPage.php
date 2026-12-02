@@ -101,6 +101,7 @@ final class WizardPage {
 			// 'password' deliberately omitted — never passed to template.
 		);
 		$smtp_has_password = $smtp_raw['has_password'];
+		$smtp_has_username = $smtp_raw['has_username'];
 		$sendgrid_settings = $settings->get_sendgrid_settings();
 
 		// Step 3 validation errors (from previous failed POST).

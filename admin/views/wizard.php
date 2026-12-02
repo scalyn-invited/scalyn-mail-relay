@@ -268,7 +268,11 @@ $wizard_base_url = admin_url( 'admin.php?page=scalyn-mail-relay-wizard' );
 					<section class="scalyn-smtp-section">
 						<h3><?php esc_html_e( 'Authentication', 'scalyn-mail-relay' ); ?></h3><p><?php esc_html_e( 'Leave both fields blank to keep the saved login.', 'scalyn-mail-relay' ); ?></p>
 						<div class="scalyn-smtp-field">
-							<label for="smtp_username"><?php esc_html_e( 'SMTP Username', 'scalyn-mail-relay' ); ?></label>
+							<label for="smtp_username"><?php esc_html_e( 'SMTP Username', 'scalyn-mail-relay' ); ?>
+								<?php if ( ! empty( $smtp_has_username ) ) : ?>
+									<span class="scalyn-smtp-saved"><span aria-hidden="true">&#10003;</span> <?php esc_html_e( 'Username saved', 'scalyn-mail-relay' ); ?></span>
+								<?php endif; ?>
+							</label>
 							<input
 							type="text"
 							id="smtp_username"
@@ -280,7 +284,11 @@ $wizard_base_url = admin_url( 'admin.php?page=scalyn-mail-relay-wizard' );
 							<p class="description"><?php esc_html_e( 'The saved username is never displayed. Leave username and password blank to keep the saved login. Enter both to replace an unreadable login.', 'scalyn-mail-relay' ); ?></p>
 						</div>
 						<div class="scalyn-smtp-field">
-							<label for="smtp_password"><?php esc_html_e( 'SMTP Password', 'scalyn-mail-relay' ); ?></label>
+							<label for="smtp_password"><?php esc_html_e( 'SMTP Password', 'scalyn-mail-relay' ); ?>
+								<?php if ( $smtp_has_password ) : ?>
+									<span class="scalyn-smtp-saved"><span aria-hidden="true">&#10003;</span> <?php esc_html_e( 'Password saved', 'scalyn-mail-relay' ); ?></span>
+								<?php endif; ?>
+							</label>
 							<div class="scalyn-smtp-password"><input
 								type="password"
 								id="smtp_password"

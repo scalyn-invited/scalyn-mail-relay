@@ -5,7 +5,7 @@ use Scalyn\MailRelay\Core\Capabilities;
 
 /** Presentation regressions; controller tests own state and submission rules. */
 final class WizardViewTest extends TestCase {
-	private function render_view( int $step, string $provider = 'smtp', bool $ready = false, ?array $result = null, bool $named = false ): string {
+	private function render_view( int $step, string $provider = 'smtp', bool $ready = false, ?array $result = null, bool $named = false, bool $saved_login = true ): string {
 		$current_step = $step;
 		$total_steps = 7;
 		$step_labels = array( 1 => 'Welcome', 2 => 'Choose Provider', 3 => 'Configure Provider', 4 => 'Verify Connection', 5 => 'Send Test Email', 6 => 'Health Check', 7 => 'Completion' );
@@ -14,7 +14,8 @@ final class WizardViewTest extends TestCase {
 		$registered_providers = array( 'smtp' => 'SMTP', 'sendgrid' => 'SendGrid API', 'postmark' => 'Postmark API', 'custom' => '<script>unsafe</script>' );
 		$active_provider_id = $provider;
 		$smtp_config = array( 'host' => 'smtp.example.test', 'port' => 587, 'encryption' => 'tls', 'username' => 'example', 'from_name' => 'Example', 'from_email' => 'sender@example.test' );
-		$smtp_has_password = true;
+		$smtp_has_password = $saved_login;
+		$smtp_has_username = $saved_login;
 		$sendgrid_settings = array( 'has_key' => $ready, 'from_email' => $ready ? 'sender@example.test' : '' );
 		$step3_errors = null;
 		$conn_result = $result;
@@ -63,6 +64,15 @@ final class WizardViewTest extends TestCase {
 		$this->assertStringContainsString( 'Recorded state', $html );
 		$this->assertStringContainsString( 'No acceptance recorded', $html );
 		$this->assertStringContainsString( 'No current verification', $html );
+	}
+
+	public function test_saved_login_badges_follow_credential_presence(): void {
+		$saved = $this->render_view( 3 );
+		$this->assertStringContainsString( 'Username saved', $saved );
+		$this->assertStringContainsString( 'Password saved', $saved );
+		$empty = $this->render_view( 3, 'smtp', false, null, false, false );
+		$this->assertStringNotContainsString( 'Username saved', $empty );
+		$this->assertStringNotContainsString( 'Password saved', $empty );
 	}
 
 	public function test_provider_hint_selects_only_registered_providers(): void {
