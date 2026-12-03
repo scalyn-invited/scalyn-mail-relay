@@ -52,25 +52,23 @@ final class WizardConnectionPresenter {
 		if ( ! in_array( $status, array( 'passed', 'failed', 'stale' ), true ) ) {
 			$status = 'unknown';
 		}
-		$latest = is_array( $result ) && is_bool( $result['success'] ?? null );
-		if ( $latest ) {
-			$status = $result['success'] ? 'passed' : 'failed';
-		}
-		$titles   = array(
+		// Per-user flashes have no configuration or ordering identity.
+		// Only current-scoped evidence may classify the saved configuration.
+		$latest     = is_array( $result ) && is_bool( $result['success'] ?? null );
+		$titles     = array(
 			'passed'  => __( 'Connection verified', 'scalyn-mail-relay' ),
 			'failed'  => __( 'Connection failed', 'scalyn-mail-relay' ),
 			'stale'   => __( 'Previous test result is stale', 'scalyn-mail-relay' ),
 			'unknown' => __( 'No test result available', 'scalyn-mail-relay' ),
 		);
-		$messages = array(
+		$messages   = array(
 			'passed'  => __( 'The connection test passed for this configuration. Review the verification scope above. No email was sent.', 'scalyn-mail-relay' ),
 			'failed'  => __( 'The recorded connection test failed. Review your provider configuration and run the test again.', 'scalyn-mail-relay' ),
 			'stale'   => __( 'The previous check is more than seven days old. Run a new connection test to check the saved configuration.', 'scalyn-mail-relay' ),
 			'unknown' => __( 'Run a connection test to see its result here. A current result has not been recorded or is unavailable.', 'scalyn-mail-relay' ),
 		);
-		$message  = $latest && is_string( $result['message'] ?? null ) && '' !== $result['message'] ? $result['message'] : $messages[ $status ];
-		// A transient result has no timestamp. Do not attach an older stored time to it.
-		$checked_at = ! $latest && 'unknown' !== $status ? ( $evidence['checked_at'] ?? null ) : null;
+		$feedback   = $latest && is_string( $result['message'] ?? null ) ? $result['message'] : '';
+		$checked_at = 'unknown' !== $status ? ( $evidence['checked_at'] ?? null ) : null;
 		$timestamp  = is_string( $checked_at ) && preg_match( '/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?:\.\d+)?$/D', $checked_at ) ? substr( $checked_at, 0, 19 ) . ' UTC' : '';
 		$credential = ! empty( $public_config['has_key'] ) ? __( 'Stored · hidden', 'scalyn-mail-relay' ) : __( 'No credential saved', 'scalyn-mail-relay' );
 		if ( 'smtp' === $provider ) {
@@ -95,7 +93,8 @@ final class WizardConnectionPresenter {
 			'callout'          => $callout,
 			'status'           => $status,
 			'title'            => $titles[ $status ],
-			'message'          => $message,
+			'message'          => $messages[ $status ],
+			'feedback'         => $feedback,
 			'timestamp'        => $timestamp,
 			'retry'            => 'unknown' !== $status,
 		);

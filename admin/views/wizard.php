@@ -39,7 +39,7 @@ $wizard_base_url = admin_url( 'admin.php?page=scalyn-mail-relay-wizard' );
 		/* translators: 1: current step, 2: total steps. */
 		echo esc_html( sprintf( __( 'Step %1$d of %2$d', 'scalyn-mail-relay' ), $current_step, $total_steps ) );
 		?>
-		<span><?php /* translators: %d: percentage complete. */ echo esc_html( sprintf( __( '%d%% done', 'scalyn-mail-relay' ), $percent ) ); ?></span>
+		<span><?php /* translators: %d: position through the wizard. */ echo esc_html( sprintf( __( '%d%% through steps', 'scalyn-mail-relay' ), $percent ) ); ?></span>
 	</p>
 
 	<progress value="<?php echo esc_attr( (string) $percent ); ?>" max="100" aria-label="<?php esc_attr_e( 'Setup progress', 'scalyn-mail-relay' ); ?>"></progress>
@@ -48,8 +48,8 @@ $wizard_base_url = admin_url( 'admin.php?page=scalyn-mail-relay-wizard' );
 			<?php foreach ( $step_labels as $num => $label ) : ?>
 				<?php
 				if ( $num < $current_step ) {
-					$step_class  = 'scalyn-wizard-step scalyn-wizard-step--complete';
-					$aria_status = __( 'Completed', 'scalyn-mail-relay' );
+					$step_class  = 'scalyn-wizard-step scalyn-wizard-step--previous';
+					$aria_status = __( 'Previous step', 'scalyn-mail-relay' );
 				} elseif ( $num === $current_step ) {
 					$step_class  = 'scalyn-wizard-step scalyn-wizard-step--active';
 					$aria_status = 7 === $current_step ? __( 'Final step', 'scalyn-mail-relay' ) : __( 'In progress', 'scalyn-mail-relay' );
@@ -59,7 +59,7 @@ $wizard_base_url = admin_url( 'admin.php?page=scalyn-mail-relay-wizard' );
 				}
 				?>
 				<li class="<?php echo esc_attr( $step_class ); ?>"<?php echo $num === $current_step ? ' aria-current="step"' : ''; ?>>
-					<span class="scalyn-wizard-step__number" aria-hidden="true"><?php echo esc_html( $num < $current_step ? '✓' : (string) $num ); ?></span>
+					<span class="scalyn-wizard-step__number" aria-hidden="true"><?php echo esc_html( (string) $num ); ?></span>
 					<span class="scalyn-wizard-step__label"><?php echo esc_html( $label ); ?>
 					<span class="<?php echo $num > $current_step ? 'screen-reader-text' : 'scalyn-wizard-step__status'; ?>"><?php echo esc_html( $aria_status ); ?></span></span>
 				</li>

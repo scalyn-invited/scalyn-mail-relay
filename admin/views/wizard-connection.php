@@ -64,6 +64,13 @@ defined( 'ABSPATH' ) || exit;
 		<span><?php esc_html_e( 'Uses the saved settings. No email is sent.', 'scalyn-mail-relay' ); ?></span>
 	</form>
 	<p class="scalyn-connection-pending" role="status" hidden><?php esc_html_e( 'Testing the saved connection. Please wait for the result.', 'scalyn-mail-relay' ); ?></p>
+	<?php if ( '' !== $connection['feedback'] ) : ?>
+		<div class="notice notice-info inline" role="status">
+			<p><strong><?php esc_html_e( 'Previous test request', 'scalyn-mail-relay' ); ?></strong></p>
+			<p><?php esc_html_e( 'This feedback may refer to earlier settings or an older test. The current configuration status is shown separately below.', 'scalyn-mail-relay' ); ?></p>
+			<p><?php echo esc_html( $connection['feedback'] ); ?></p>
+		</div>
+	<?php endif; ?>
 	<div class="scalyn-connection-result scalyn-connection-result--<?php echo esc_attr( $connection['status'] ); ?>" role="status">
 		<span class="scalyn-connection-result-icon" aria-hidden="true"></span>
 		<div>

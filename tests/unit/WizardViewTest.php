@@ -95,12 +95,23 @@ final class WizardViewTest extends TestCase {
 		}
 	}
 
-	public function test_latest_failure_does_not_reuse_previous_pass_or_timestamp(): void {
+	public function test_old_failure_does_not_replace_current_pass_or_timestamp(): void {
 		$html = $this->render_view( 4, 'smtp', true, array( 'success' => false, 'message' => 'Connection failed safely.' ), evidence: array( 'status' => 'passed', 'checked_at' => '2026-12-01 01:02:03' ) );
-		$this->assertStringContainsString( 'scalyn-connection-result--failed', $html );
-		$this->assertStringContainsString( 'Edit SMTP settings', $html );
-		$this->assertStringNotContainsString( '2026-12-01', $html );
-		$this->assertStringNotContainsString( 'scalyn-connection-result--passed', $html );
+		$this->assertStringContainsString( 'scalyn-connection-result--passed', $html );
+		$this->assertStringContainsString( 'Previous test request', $html );
+		$this->assertStringContainsString( 'Connection failed safely.', $html );
+		$this->assertStringContainsString( '2026-12-01', $html );
+		$this->assertStringNotContainsString( 'scalyn-connection-result--failed', $html );
+	}
+
+	public function test_old_success_cannot_certify_unknown_failed_or_stale_configuration(): void {
+		foreach ( array( 'unknown', 'failed', 'stale' ) as $status ) {
+			$html = $this->render_view( 4, result: array( 'success' => true, 'message' => 'Earlier request succeeded.' ), evidence: array( 'status' => $status ) );
+			$this->assertStringContainsString( 'scalyn-connection-result--' . $status, $html );
+			$this->assertStringNotContainsString( 'Connection verified', $html );
+			$this->assertStringContainsString( 'Earlier request succeeded.', $html );
+			$this->assertStringContainsString( 'may refer to earlier settings or an older test', $html );
+		}
 	}
 
 	public function test_connection_presenter_only_returns_public_fields(): void {
