@@ -458,15 +458,6 @@
 			reportScope.addEventListener( 'change', updateReportProvider );
 			updateReportProvider();
 		}
-		const auditSize = document.getElementById( 'scalyn-audit-per-page' );
-		if ( auditSize && auditSize.form && typeof auditSize.form.requestSubmit === 'function' ) {
-			auditSize.addEventListener( 'change', function() {
-				const action = new URL( auditSize.form.action );
-				action.hash = 'scalyn-audit-records';
-				auditSize.form.action = action.toString();
-				auditSize.form.requestSubmit();
-			} );
-		}
 		const pageSize = document.getElementById( 'scalyn-filter-per-page' );
 		if ( pageSize && pageSize.form && typeof pageSize.form.requestSubmit === 'function' ) {
 			pageSize.addEventListener( 'change', function() {

@@ -35,6 +35,26 @@ final class AuditHistoryTest extends TestCase {
 		$this->assertStringContainsString('without their values or credentials',$html);
 		$this->assertStringContainsString('id="scalyn-audit-page-size-form"',$html);
 	}
+	public function test_related_event_shortcut_drops_other_filters_and_cursor(): void {
+		$_GET = array( 'outcome' => 'accepted', 'per_page' => '25', 'before' => '500' );
+		$this->db->get_results_return = array( $this->row() );
+		ob_start();
+		( new AuditPage( new AuditRepository() ) )->render();
+		$html = html_entity_decode( (string) ob_get_clean() );
+		$this->assertMatchesRegularExpression( '/href="[^" ]*page=scalyn-mail-relay-audit&per_page=25&correlation_id=12345678-1234-4234-8234-123456789abc"/', $html );
+		$this->assertStringContainsString( 'per_page=25&outcome=accepted"', $html );
+	}
+
+	public function test_reversed_dates_do_not_fetch_or_show_unfiltered_history(): void {
+		$_GET = array( 'date_from' => '2026-11-30', 'date_to' => '2026-11-29' );
+		ob_start();
+		( new AuditPage( new AuditRepository() ) )->render();
+		$html = (string) ob_get_clean();
+		$this->assertSame( array(), $this->db->prepare_calls );
+		$this->assertStringContainsString( 'Date to must be on or after Date from.', $html );
+		$this->assertStringNotContainsString( '<table', $html );
+	}
+
 	private WpdbStub $db;
 	protected function setUp(): void {
 		$this->db = new WpdbStub();

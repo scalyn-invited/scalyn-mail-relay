@@ -20,14 +20,16 @@ test('report provider is enabled and required only for specific scope without lo
   assert.equal(provider.value, 'brevo');
 });
 
-test('audit page size automatically submits only on change and scrolls to records', () => {
-  let change, submissions = 0;
+test('changing audit page size leaves the filter form unsubmitted until Apply filters', () => {
+  let submissions = 0;
   const form = { action: 'https://site.test/wp-admin/admin.php', requestSubmit() { submissions++; } };
-  const select = { form, addEventListener(name, handler) { assert.equal(name, 'change'); change = handler; } };
+  const select = Object.assign(new EventTarget(), { form, value: '50' });
   vm.runInNewContext(source, { URL, document: { readyState: 'complete', addEventListener() {}, querySelectorAll: () => [], getElementById: id => id === 'scalyn-audit-per-page' ? select : null, querySelector: () => null } });
-  assert.equal(submissions, 0); change();
-  assert.equal(submissions, 1);
-  assert.equal(new URL(form.action).hash, '#scalyn-audit-records');
+  select.value = '25';
+  select.dispatchEvent(new Event('change'));
+  assert.equal(submissions, 0);
+  assert.equal(form.action, 'https://site.test/wp-admin/admin.php');
+
 });
 
 test('page size submits its associated filter form only on change', () => {
