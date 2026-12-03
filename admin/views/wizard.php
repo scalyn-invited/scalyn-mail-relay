@@ -360,52 +360,7 @@ $wizard_base_url = admin_url( 'admin.php?page=scalyn-mail-relay-wizard' );
 				break;
 
 			case 5:
-				?>
-				<h2><?php esc_html_e( 'Send Test Email', 'scalyn-mail-relay' ); ?></h2>
-				<p><?php esc_html_e( 'Send one real test email to an inbox you control. Provider acceptance is not proof of recipient delivery; check your inbox and provider activity.', 'scalyn-mail-relay' ); ?></p>
-
-				<?php if ( is_array( $email_result ) ) : ?>
-					<?php if ( $email_result['success'] ) : ?>
-						<div class="notice notice-success inline">
-							<p><?php echo esc_html( $email_result['message'] ); ?></p>
-						</div>
-					<?php else : ?>
-						<div class="notice notice-error inline">
-							<p><?php echo esc_html( $email_result['message'] ); ?></p>
-						</div>
-					<?php endif; ?>
-				<?php endif; ?>
-
-				<form method="post" action="<?php echo esc_url( $wizard_base_url ); ?>">
-					<?php wp_nonce_field( 'scalyn_wizard_step5' ); ?>
-					<?php \Scalyn\MailRelay\Admin\ConfigurationGuard::field( $settings ); ?>
-					<input type="hidden" name="wizard_step" value="5" />
-					<table class="form-table" role="presentation">
-						<tr>
-							<th scope="row">
-								<label for="test_recipient"><?php esc_html_e( 'Test Recipient Email', 'scalyn-mail-relay' ); ?></label>
-							</th>
-							<td>
-								<input
-									type="email"
-									id="test_recipient"
-									name="test_recipient"
-									value=""
-									class="regular-text"
-									required
-									autocomplete="email"
-								/>
-								<p class="description"><?php esc_html_e( 'Enter an email address you can check. The test email will be sent to this address.', 'scalyn-mail-relay' ); ?></p>
-							</td>
-						</tr>
-					</table>
-					<p class="submit">
-						<button type="submit" class="button button-primary">
-							<?php esc_html_e( 'Send Test Email', 'scalyn-mail-relay' ); ?>
-						</button>
-					</p>
-				</form>
-				<?php
+				require __DIR__ . '/wizard-email.php';
 				break;
 
 			// -----------------------------------------------------------------
@@ -480,7 +435,7 @@ $wizard_base_url = admin_url( 'admin.php?page=scalyn-mail-relay-wizard' );
 	<div class="scalyn-wizard-footer">
 		<?php if ( $current_step > 1 ) : ?>
 			<a href="<?php echo esc_url( add_query_arg( 'step', $current_step - 1, $wizard_base_url ) ); ?>" class="button scalyn-wizard-btn scalyn-wizard-btn--back">
-				&larr; <?php esc_html_e( 'Back', 'scalyn-mail-relay' ); ?>
+				<span aria-hidden="true" class="scalyn-wizard-back-icon">&larr;</span> <?php esc_html_e( 'Back', 'scalyn-mail-relay' ); ?>
 			</a>
 		<?php endif; ?>
 		<?php
@@ -515,7 +470,7 @@ $wizard_base_url = admin_url( 'admin.php?page=scalyn-mail-relay-wizard' );
 			<button type="button" class="button scalyn-wizard-btn scalyn-wizard-btn--next" disabled><?php esc_html_e( 'Continue', 'scalyn-mail-relay' ); ?> &rarr;</button>
 		<?php elseif ( $current_step < $total_steps && ! $has_form ) : ?>
 			<a href="<?php echo esc_url( add_query_arg( 'step', $current_step + 1, $wizard_base_url ) ); ?>" class="button button-primary scalyn-wizard-btn scalyn-wizard-btn--next">
-				<?php echo esc_html( 1 === $current_step ? __( 'Start setup', 'scalyn-mail-relay' ) : __( 'Continue', 'scalyn-mail-relay' ) ); ?> &rarr;
+				<?php echo esc_html( 1 === $current_step ? __( 'Start setup', 'scalyn-mail-relay' ) : __( 'Continue', 'scalyn-mail-relay' ) ); ?> <span aria-hidden="true" class="scalyn-wizard-next-icon">&rarr;</span>
 			</a>
 		<?php endif; ?>
 	</div>

@@ -399,6 +399,28 @@
 	}
 
 	function initConnectionTest() {
+		var emailForm = document.getElementById( 'scalyn-test-email-form' );
+		if ( emailForm ) {
+			var sendButton = emailForm.querySelector( 'button[type="submit"]' );
+			var sendLabel = sendButton.textContent;
+			var sending = document.querySelector( '.scalyn-test-email-pending' );
+			var result = document.querySelector( '.scalyn-test-email-result' );
+			emailForm.addEventListener( 'submit', function ( event ) {
+				if ( sendButton.disabled ) { event.preventDefault(); return; }
+				sendButton.disabled = true;
+				sendButton.textContent = sendButton.dataset.sendingLabel;
+				emailForm.setAttribute( 'aria-busy', 'true' );
+				sending.hidden = false;
+				result.hidden = true;
+			} );
+			window.addEventListener( 'pageshow', function () {
+				sendButton.disabled = false;
+				sendButton.textContent = sendLabel;
+				emailForm.removeAttribute( 'aria-busy' );
+				sending.hidden = true;
+				result.hidden = false;
+			} );
+		}
 		var form = document.getElementById( 'scalyn-connection-test' );
 		if ( ! form ) { return; }
 		var button = form.querySelector( 'button[type="submit"]' );

@@ -307,6 +307,29 @@ final class WizardViewTest extends TestCase {
 		$this->assertStringContainsString( 'This action sends a real email', $this->render_view( 5 ) );
 	}
 
+	public function test_email_step_has_accessible_explicit_send_and_empty_result(): void {
+		$html = $this->render_view( 5 );
+		$this->assertStringContainsString( 'id="scalyn-test-email-form" method="post"', $html );
+		$this->assertStringContainsString( 'label for="test_recipient"', $html );
+		$this->assertStringContainsString( 'aria-describedby="scalyn-test-email-help"', $html );
+		$this->assertStringContainsString( 'required autocomplete="email"', $html );
+		$this->assertStringContainsString( 'This sends a real email', $html );
+		$this->assertStringContainsString( 'No test email sent yet', $html );
+		$this->assertStringContainsString( 'role="status" hidden', $html );
+		$this->assertStringContainsString( 'step=6', $html );
+	}
+
+	public function test_email_step_distinguishes_acceptance_and_recoverable_failure(): void {
+		$accepted = $this->render_view( 5, 'smtp', true, array( 'success' => true, 'message' => 'Provider acknowledged the message.' ) );
+		$this->assertStringContainsString( 'Accepted by provider', $accepted );
+		$this->assertStringNotContainsString( 'No test email sent yet', $accepted );
+		$this->assertStringContainsString( 'Provider acceptance is not proof of recipient delivery', $accepted );
+		$failed = $this->render_view( 5, 'smtp', true, array( 'success' => false, 'message' => 'Check configuration.' ) );
+		$this->assertStringContainsString( 'Test email needs attention', $failed );
+		$this->assertStringContainsString( 'use Send test email to try again', $failed );
+		$this->assertStringNotContainsString( 'Accepted by provider', $failed );
+	}
+
 	public function test_diagnostics_next_action_requires_capability(): void {
 		$previous = $GLOBALS['_test_current_user_can'] ?? array();
 		try {
