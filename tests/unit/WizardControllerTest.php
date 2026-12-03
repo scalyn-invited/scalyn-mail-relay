@@ -83,7 +83,7 @@ final class WizardControllerTest extends TestCase {
 					( new \Scalyn\MailRelay\Admin\Pages\WizardPage() )->render();
 					$html = ob_get_contents();
 				} finally { ob_end_clean(); }
-				$this->assertMatchesRegularExpression( '~Connection test</dt><dd>\s*' . preg_quote( $label, '~' ) . '\s*</dd>~u', $html );
+				$this->assertMatchesRegularExpression( '~Connection test</dt><dd><span[^>]*>' . preg_quote( $label, '~' ) . '</span></dd>~u', $html );
 			}
 			$this->assertSame( array(), $this->provider->last_connection_config );
 			$this->assertFalse( $this->provider->send_called );

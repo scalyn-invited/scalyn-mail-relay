@@ -123,7 +123,7 @@ final class WizardViewTest extends TestCase {
 		foreach ( array( 'passed' => 'Passed', 'failed' => 'Failed', 'stale' => 'Stale — run a new connection test', 'unknown' => 'No current verification' ) as $status => $label ) {
 			$html = $this->render_view( 7, ready: true, evidence: array( 'status' => $status ) );
 			$this->assertStringContainsString( 'Accepted by provider', $html );
-			$this->assertMatchesRegularExpression( '~Connection test</dt><dd>\s*' . preg_quote( $label, '~' ) . '\s*</dd>~u', $html );
+			$this->assertMatchesRegularExpression( '~Connection test</dt><dd><span[^>]*>' . preg_quote( $label, '~' ) . '</span></dd>~u', $html );
 		}
 	}
 
@@ -134,6 +134,43 @@ final class WizardViewTest extends TestCase {
 		$empty = $this->render_view( 3, 'smtp', false, null, false, false );
 		$this->assertStringNotContainsString( 'Username saved', $empty );
 		$this->assertStringNotContainsString( 'Password saved', $empty );
+	}
+
+	public function test_completion_health_uses_recorded_findings_and_links_require_capabilities(): void {
+		$previous = $GLOBALS['_test_current_user_can'] ?? array();
+		try {
+			$GLOBALS['_test_current_user_can'] = array( Capabilities::RUN_DIAGNOSTICS => true, Capabilities::VIEW_LOGS => true, Capabilities::VIEW_DASHBOARD => true, Capabilities::MANAGE_MAIL => true );
+			$empty = $this->render_view( 7 );
+			$this->assertStringContainsString( 'Not run for this configuration', $empty );
+			$this->assertStringNotContainsString( 'id="scalyn-run-diagnostics"', $empty );
+			$this->assertStringContainsString( 'Final step', $empty );
+			$this->assertStringContainsString( 'scalyn-completion-inbox', $empty );
+			$this->assertStringContainsString( 'Return to test email', $empty );
+			$this->assertStringContainsString( 'scalyn-mail-relay-logs', $empty );
+			$this->assertStringContainsString( 'scalyn-mail-relay-providers', $empty );
+			$this->assertStringContainsString( 'scalyn-completion-dashboard', $empty );
+			$this->assertStringNotContainsString( 'Setup only runs once', $empty );
+			foreach ( array( 'pass' => 'Recorded checks passed', 'warn' => 'Recorded with warnings', 'fail' => 'Recorded with failed checks', 'error' => 'Recorded with unavailable checks', 'unknown' => 'Recorded with unknown checks', '<script>invalid</script>' => 'Recorded with unknown checks' ) as $status => $expected ) {
+				$scope = array( 'results' => array( array( 'check_name' => 'spf_record', 'status' => 'pass' ), array( 'check_name' => 'dkim_record', 'status' => $status ) ) );
+				$html = $this->render_view( 7, health_scope: $scope );
+				$this->assertStringContainsString( $expected, $html );
+				$this->assertStringNotContainsString( '<script>', $html );
+			}
+			$scope['results'][1] = array( 'check_name' => 'dkim_record' );
+			$this->assertStringContainsString( 'Recorded with unknown checks', $this->render_view( 7, health_scope: $scope ) );
+			$GLOBALS['_test_current_user_can'] = array();
+			$restricted = $this->render_view( 7, health_scope: $scope );
+			$this->assertStringContainsString( '>Restricted</span>', $restricted );
+			$this->assertStringNotContainsString( 'Recorded with unknown checks', $restricted );
+			$this->assertStringNotContainsString( 'scalyn-mail-relay-diagnostics', $restricted );
+			$this->assertStringNotContainsString( 'scalyn-mail-relay-logs', $restricted );
+			$this->assertStringNotContainsString( 'scalyn-mail-relay-providers', $restricted );
+			$this->assertStringNotContainsString( 'scalyn-completion-dashboard', $restricted );
+			$this->assertStringContainsString( '&lt;script&gt;unsafe&lt;/script&gt;', $this->render_view( 7, 'custom' ) );
+			$this->assertStringContainsString( 'Provider configuration incomplete', $this->render_view( 7, '' ) );
+		} finally {
+			$GLOBALS['_test_current_user_can'] = $previous;
+		}
 	}
 
 	public function test_locked_api_providers_hide_forms_and_footer_saves_unless_overridden(): void {

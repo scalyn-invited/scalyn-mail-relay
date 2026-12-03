@@ -52,7 +52,7 @@ $wizard_base_url = admin_url( 'admin.php?page=scalyn-mail-relay-wizard' );
 					$aria_status = __( 'Completed', 'scalyn-mail-relay' );
 				} elseif ( $num === $current_step ) {
 					$step_class  = 'scalyn-wizard-step scalyn-wizard-step--active';
-					$aria_status = __( 'In progress', 'scalyn-mail-relay' );
+					$aria_status = 7 === $current_step ? __( 'Final step', 'scalyn-mail-relay' ) : __( 'In progress', 'scalyn-mail-relay' );
 				} else {
 					$step_class  = 'scalyn-wizard-step scalyn-wizard-step--pending';
 					$aria_status = __( 'not yet started', 'scalyn-mail-relay' );
@@ -369,50 +369,7 @@ $wizard_base_url = admin_url( 'admin.php?page=scalyn-mail-relay-wizard' );
 				break;
 
 			case 7:
-				?>
-				<h2><?php esc_html_e( 'Provider Configuration Complete', 'scalyn-mail-relay' ); ?></h2>
-				<p><?php esc_html_e( 'Review the recorded state before relying on site email. Reaching this step does not confirm that a test email arrived.', 'scalyn-mail-relay' ); ?></p>
-				<h3><?php esc_html_e( 'Recorded state', 'scalyn-mail-relay' ); ?></h3>
-				<dl class="scalyn-wizard-facts">
-					<dt><?php esc_html_e( 'Selected provider:', 'scalyn-mail-relay' ); ?></dt><dd><?php echo esc_html( $registered_providers[ $active_provider_id ] ?? __( 'Unknown', 'scalyn-mail-relay' ) ); ?></dd>
-					<dt><?php esc_html_e( 'Connection test', 'scalyn-mail-relay' ); ?></dt><dd>
-					<?php
-						echo esc_html(
-							match ( $connection_evidence['status'] ?? 'unknown' ) {
-							'passed' => __( 'Passed', 'scalyn-mail-relay' ),
-							'failed' => __( 'Failed', 'scalyn-mail-relay' ),
-							'stale' => __( 'Stale — run a new connection test', 'scalyn-mail-relay' ),
-							default => __( 'No current verification', 'scalyn-mail-relay' ),
-							}
-						);
-					?>
-						</dd>
-					<dt><?php esc_html_e( 'Test email', 'scalyn-mail-relay' ); ?></dt><dd><?php echo esc_html( $settings->has_accepted_test_email() ? __( 'Accepted by provider', 'scalyn-mail-relay' ) : __( 'No acceptance recorded', 'scalyn-mail-relay' ) ); ?></dd>
-				</dl>
-				<?php if ( current_user_can( \Scalyn\MailRelay\Core\Capabilities::VIEW_LOGS ) ) : ?>
-					<a href="<?php echo esc_url( admin_url( 'admin.php?page=scalyn-mail-relay-logs' ) ); ?>"><?php esc_html_e( 'Open email logs', 'scalyn-mail-relay' ); ?></a>
-				<?php endif; ?>
-				<?php if ( current_user_can( \Scalyn\MailRelay\Core\Capabilities::RUN_DIAGNOSTICS ) ) : ?>
-					<?php require __DIR__ . '/wizard-health.php'; ?>
-				<?php endif; ?>
-
-				<?php if ( '' !== $active_provider_id ) : ?>
-					<p><?php esc_html_e( 'Your mail provider has been configured.', 'scalyn-mail-relay' ); ?></p>
-					<p class="description">
-						<?php esc_html_e( 'Visit the Diagnostics page to run email health checks, verify DNS configuration (SPF/DKIM/DMARC/MX), and view detailed findings with remediation guidance. Recent mail failures are automatically classified and monitored.', 'scalyn-mail-relay' ); ?>
-					</p>
-				<?php else : ?>
-					<div class="notice notice-warning inline">
-						<p><?php esc_html_e( 'No mail provider has been configured. Return to step 2 to select and configure a provider.', 'scalyn-mail-relay' ); ?></p>
-					</div>
-				<?php endif; ?>
-
-				<p>
-					<a href="<?php echo esc_url( admin_url( 'admin.php?page=scalyn-mail-relay' ) ); ?>" class="button button-primary">
-						<?php esc_html_e( 'Go to Dashboard', 'scalyn-mail-relay' ); ?>
-					</a>
-				</p>
-				<?php
+				require __DIR__ . '/wizard-completion.php';
 				break;
 		}
 		?>
@@ -424,6 +381,9 @@ $wizard_base_url = admin_url( 'admin.php?page=scalyn-mail-relay-wizard' );
 			<a href="<?php echo esc_url( add_query_arg( 'step', $current_step - 1, $wizard_base_url ) ); ?>" class="button scalyn-wizard-btn scalyn-wizard-btn--back">
 				<span aria-hidden="true" class="scalyn-wizard-back-icon">&larr;</span> <?php esc_html_e( 'Back', 'scalyn-mail-relay' ); ?>
 			</a>
+		<?php endif; ?>
+		<?php if ( 7 === $current_step && current_user_can( \Scalyn\MailRelay\Core\Capabilities::VIEW_DASHBOARD ) ) : ?>
+			<a class="button button-primary scalyn-completion-dashboard" href="<?php echo esc_url( admin_url( 'admin.php?page=scalyn-mail-relay' ) ); ?>"><?php esc_html_e( 'Go to dashboard', 'scalyn-mail-relay' ); ?></a>
 		<?php endif; ?>
 		<?php
 		// Show Next button only on non-form steps. Steps 2 and 3 have forms with submit buttons.

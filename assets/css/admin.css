@@ -994,3 +994,57 @@
  .scalyn-health-check-disclosure > summary::after { grid-column: 3; grid-row: 1 / 3; }
  .scalyn-health-check-disclosure .scalyn-health-check-category { grid-column: 1; }
 }
+
+/* Step 7: recorded evidence and next actions, never an inbox-delivery claim. */
+.scalyn-mail-relay .scalyn-wizard-body:has(.scalyn-completion) { --scalyn-accent: #0066ff; display: flex; flex-direction: column; padding: 36px 40px 0; }
+.scalyn-completion { display: flex; flex-direction: column; gap: 24px; min-width: 0; padding-bottom: 40px; }
+.scalyn-completion-flag { display: block; width: 44px; height: 44px; margin-bottom: 16px; border-radius: 10px; background: #eef4ff url('../images/wizard/completion-flag.svg') no-repeat center; }
+.scalyn-completion h2 { margin: 0 0 6px; color: #101828; font-size: 20px; line-height: 30px; }
+.scalyn-completion header p { margin: 0; color: #475467; font-size: 14px; line-height: 22px; }
+.scalyn-completion h3 { margin: 0 0 10px; color: #344054; font-size: 13px; line-height: 18px; }
+.scalyn-completion-state { margin: 0; border: 1px solid #eaecf0; border-radius: 10px; overflow: hidden; }
+.scalyn-completion-state > div { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 16px; }
+.scalyn-completion-state > div + div { border-top: 1px solid #eaecf0; }
+.scalyn-completion-state dt { color: #667085; font-size: 13px; }
+.scalyn-completion-state dd { margin: 0; min-width: 0; text-align: right; color: #101828; font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+.scalyn-completion-badge { display: inline-block; padding: 2px 8px; border: 1px solid #eaecf0; border-radius: 16px; background: #f2f4f7; color: #475467; font-size: 12px; font-weight: 500; line-height: 18px; }
+.scalyn-completion-badge--passed { padding-left: 18px; border-color: #abefc6; background: #ecfdf3 url('../images/wizard/completion-passed.svg') no-repeat 6px center; color: #067647; }
+.scalyn-completion-badge--warning { padding-left: 18px; border-color: #fedf89; background: #fffaeb url('../images/wizard/completion-warning.svg') no-repeat 6px center; color: #93370d; }
+.scalyn-completion-actions { margin: 0; padding: 0; list-style: none; border: 1px solid #eaecf0; border-radius: 10px; overflow: hidden; }
+.scalyn-completion-actions > li { margin: 0; }
+.scalyn-completion-actions > li + li { border-top: 1px solid #eaecf0; }
+.scalyn-mail-relay .scalyn-completion-action { display: flex; align-items: center; gap: 12px; padding: 12px 16px; color: #101828; text-decoration: none; cursor: pointer; list-style: none; }
+.scalyn-completion-action::before { content: ''; width: 32px; height: 32px; flex: none; border: 1px solid #eaecf0; border-radius: 8px; background: #f9fafb no-repeat center; }
+.scalyn-completion-action--diagnostics::before { background-image: url('../images/wizard/completion-diagnostics.svg'); }
+.scalyn-completion-action--inbox::before { background-image: url('../images/wizard/completion-inbox.svg'); }
+.scalyn-completion-action--logs::before { background-image: url('../images/wizard/completion-logs.svg'); }
+.scalyn-completion-action::after { content: ''; width: 16px; height: 16px; flex: none; background: url('../images/wizard/completion-chevron.svg') no-repeat center; }
+.scalyn-completion-action > span { flex: 1; min-width: 0; }
+.scalyn-completion-action strong { display: block; font-size: 14px; font-weight: 500; line-height: 20px; }
+.scalyn-completion-action small { display: block; color: #667085; font-size: 12px; line-height: 16px; }
+.scalyn-completion-action:hover { background-color: #f9fafb; }
+.scalyn-completion-action:focus-visible { outline: 2px solid #0066ff; outline-offset: -3px; }
+.scalyn-completion-action::-webkit-details-marker { display: none; }
+.scalyn-completion-inbox[open] summary::after { transform: rotate(90deg); }
+.scalyn-completion-inbox > p { margin: 0; padding: 0 16px 8px 62px; font-size: 14px; line-height: 21px; }
+.scalyn-completion-inbox > a { display: block; margin-left: 62px; padding: 10px 16px 16px 0; }
+.scalyn-completion-note { padding: 12px 14px 12px 40px; border: 1px solid #c7daff; border-radius: 8px; background: #f5f8ff url('../images/wizard/completion-settings.svg') no-repeat 14px 14px; color: #1849a9; font-size: 13px; line-height: 18px; }
+.scalyn-completion-note p { margin: 2px 0 0; font-size: inherit; line-height: inherit; }
+.scalyn-completion-note a { display: inline-block; padding-block: 10px; }
+.scalyn-mail-relay .scalyn-wizard-body:has(.scalyn-completion) .scalyn-wizard-footer { margin: auto -40px 0; padding: 16px 40px; }
+.scalyn-mail-relay .scalyn-wizard-body:has(.scalyn-completion) .scalyn-wizard-btn--back { min-height: 40px; border: 1px solid #d0d5dd; border-radius: 8px; background: white; color: #344054; }
+.scalyn-wizard-body:has(.scalyn-completion) .scalyn-wizard-back-icon { display: inline-block; width: 16px; height: 16px; font-size: 0; vertical-align: middle; background: url('../images/wizard/test-back.svg') no-repeat center; }
+.scalyn-mail-relay .scalyn-completion-dashboard { order: 1; margin-left: auto; min-height: 40px; padding-right: 36px; border-radius: 8px; background: #0066ff url('../images/wizard/completion-next.svg') no-repeat right 14px center; }
+.scalyn-wizard:has(.scalyn-completion) .scalyn-wizard-eyebrow { padding-left: 22px; background: url('../images/wizard/test-help.svg') no-repeat left center; }
+.scalyn-wizard:has(.scalyn-completion) .scalyn-wizard-reminder { padding-left: 40px; background: #f9fafb url('../images/wizard/health-info.svg') no-repeat 14px 14px; }
+.scalyn-wizard:has(.scalyn-completion) .scalyn-wizard-help > .button { display: block; width: 100%; box-sizing: border-box; padding-left: 36px; background: white url('../images/wizard/completion-diagnostics.svg') no-repeat 14px center; }
+@media (max-width: 700px) {
+ .scalyn-mail-relay .scalyn-wizard-body:has(.scalyn-completion) { padding: 24px 16px 0; }
+ .scalyn-completion-state > div { flex-wrap: wrap; gap: 6px; }
+ .scalyn-completion-state dd { margin-left: auto; }
+ .scalyn-completion-state dt, .scalyn-completion-state dd, .scalyn-completion-badge, .scalyn-completion-action small, .scalyn-completion-note, .scalyn-completion h3 { font-size: 14px; line-height: 20px; }
+ .scalyn-mail-relay .scalyn-wizard-body:has(.scalyn-completion) .scalyn-wizard-footer { margin: auto -16px 0; padding: 16px; }
+ .scalyn-mail-relay .scalyn-wizard-body:has(.scalyn-completion) .scalyn-wizard-footer .button { min-height: 44px; }
+}
+.scalyn-mail-relay .scalyn-wizard-body dl.scalyn-completion-state { display: block; padding: 0; }
+.scalyn-mail-relay .scalyn-wizard-body dl.scalyn-completion-state dd { margin: 0 0 0 auto; }
