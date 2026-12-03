@@ -295,3 +295,30 @@ test('API wizard validates credential actions, blocks unsaved continuation and r
   assert.equal(submit.disabled, false); assert.equal(submit.textContent, 'Save'); assert.equal(form.getAttribute('aria-busy'), null);
   assert.equal(next.getAttribute('aria-disabled'), 'true');
 });
+
+test('wizard health failure restores retry and puts escaped feedback next to the action', async () => {
+  let activate, notice, requests = 0, rejectRequest;
+  const pending = { hidden: true };
+  const action = { parentNode: { insertBefore(value, target) { assert.equal(target, action); notice = value; } } };
+  const button = { dataset: { scalynAction: 'run-diagnostics', endpoint: 'https://site.test/diagnostics' }, disabled: false, textContent: 'Run health check', setAttribute() {}, addEventListener(name, callback) { activate = callback; } };
+  vm.runInNewContext(source, {
+    document: { readyState: 'complete', addEventListener() {}, querySelectorAll: () => [], getElementById: id => id === 'scalyn-run-diagnostics' ? button : null,
+      querySelector: selector => ({ '.scalyn-health-pending': pending, '.scalyn-health-run': action }[selector] || null),
+      createElement: () => ({ setAttribute() {} }) },
+    AbortController,
+    fetch() { requests++; return new Promise((resolve, reject) => { rejectRequest = reject; }); },
+    window: { scalynMailRelaySettings: { restNonce: 'test-nonce' }, AbortController, setTimeout, clearTimeout },
+  });
+  assert.equal(requests, 0);
+  activate({ preventDefault() {} });
+  assert.equal(pending.hidden, false);
+  assert.equal(button.disabled, true);
+  activate({ preventDefault() {} });
+  assert.equal(requests, 1);
+  rejectRequest(new Error('<script>test</script>'));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(pending.hidden, true);
+  assert.equal(button.disabled, false);
+  assert.equal(button.textContent, 'Run health check');
+  assert.match(notice.innerHTML, /&lt;script&gt;test&lt;\/script&gt;/);
+});

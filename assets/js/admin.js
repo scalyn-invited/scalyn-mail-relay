@@ -201,6 +201,10 @@
 		if ( 'disabled' in button ) {
 			button.disabled = busy;
 		}
+		const healthPending = document.querySelector( '.scalyn-health-pending' );
+		if ( healthPending ) {
+			healthPending.hidden = ! busy;
+		}
 	}
 
 	/**
@@ -296,7 +300,8 @@
 				existing.parentNode.removeChild( existing );
 			}
 			const notice = createErrorNotice( settings().errorPrefix || 'Error running diagnostics:', message );
-			const container = document.querySelector( '.scalyn-diagnostics-section' )
+			const container = document.querySelector( '.scalyn-health-run' )
+				|| document.querySelector( '.scalyn-diagnostics-section' )
 				|| button.closest( '.scalyn-card' )
 				|| button;
 			if ( container && container.parentNode ) {

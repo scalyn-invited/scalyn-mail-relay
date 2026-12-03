@@ -365,20 +365,7 @@ $wizard_base_url = admin_url( 'admin.php?page=scalyn-mail-relay-wizard' );
 
 			// -----------------------------------------------------------------
 			case 6:
-				?>
-				<h2><?php esc_html_e( 'Health Check', 'scalyn-mail-relay' ); ?></h2>
-				<p><?php esc_html_e( 'Run diagnostics for the selected provider and sending domain. Checks contact DNS and, only for SMTP, the configured SMTP server. No test email is sent.', 'scalyn-mail-relay' ); ?></p>
-				<?php if ( current_user_can( \Scalyn\MailRelay\Core\Capabilities::RUN_DIAGNOSTICS ) ) : ?>
-					<?php require __DIR__ . '/wizard-health.php'; ?>
-					<p>
-					<button type="button" class="button button-primary" id="scalyn-run-diagnostics" data-scalyn-action="run-diagnostics" data-endpoint="<?php echo esc_url( rest_url( 'scalyn-mail-relay/v1/diagnostics/run' ) ); ?>"><?php esc_html_e( 'Run Health Check', 'scalyn-mail-relay' ); ?></button>
-					</p>
-					<noscript><p><?php esc_html_e( 'Enable JavaScript to run the health check. No check runs automatically.', 'scalyn-mail-relay' ); ?></p></noscript>
-				<?php else : ?>
-					<p><?php esc_html_e( 'You do not have permission to run diagnostics or view health results. Ask an administrator to complete the health check.', 'scalyn-mail-relay' ); ?></p>
-				<?php endif; ?>
-				<p class="description"><?php esc_html_e( 'You may continue without running a check, but this does not mark email health as verified. Changing the provider or its configuration requires a fresh check; previous results remain historical.', 'scalyn-mail-relay' ); ?></p>
-				<?php
+				require __DIR__ . '/wizard-health.php';
 				break;
 
 			case 7:

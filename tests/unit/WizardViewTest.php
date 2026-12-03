@@ -5,12 +5,16 @@ use Scalyn\MailRelay\Core\Capabilities;
 
 /** Presentation regressions; controller tests own state and submission rules. */
 final class WizardViewTest extends TestCase {
-	private function render_view( int $step, string $provider = 'smtp', bool $ready = false, ?array $result = null, bool $named = false, bool $saved_login = true, bool $provider_lock = false, array $evidence = array() ): string {
+	private function render_view( int $step, string $provider = 'smtp', bool $ready = false, ?array $result = null, bool $named = false, bool $saved_login = true, bool $provider_lock = false, array $evidence = array(), ?array $health_scope = null ): string {
 		$current_step = $step;
 		$total_steps = 7;
 		$step_labels = array( 1 => 'Welcome', 2 => 'Choose Provider', 3 => 'Configure Provider', 4 => 'Verify Connection', 5 => 'Send Test Email', 6 => 'Health Check', 7 => 'Completion' );
 		$wizard_health = \Scalyn\MailRelay\Admin\HealthScorePresenter::present( null );
 		$wizard_freshness = '';
+		if ( null !== $health_scope ) {
+			$diagnostic_scope = $health_scope;
+			$wizard_health = \Scalyn\MailRelay\Admin\HealthScorePresenter::present( $health_scope['health'] ?? null );
+		}
 		$registered_providers = array( 'smtp' => 'SMTP', 'sendgrid' => 'SendGrid API', 'postmark' => 'Postmark API', 'custom' => '<script>unsafe</script>' );
 		$active_provider_id = $provider;
 		$smtp_config = array( 'host' => 'smtp.example.test', 'port' => 587, 'encryption' => 'tls', 'username' => 'example', 'from_name' => 'Example', 'from_email' => 'sender@example.test' );
@@ -328,6 +332,68 @@ final class WizardViewTest extends TestCase {
 		$this->assertStringContainsString( 'Test email needs attention', $failed );
 		$this->assertStringContainsString( 'use Send test email to try again', $failed );
 		$this->assertStringNotContainsString( 'Accepted by provider', $failed );
+	}
+
+	public function test_health_check_rows_follow_provider_and_current_evidence(): void {
+		$previous = $GLOBALS['_test_current_user_can'] ?? array();
+		try {
+			$GLOBALS['_test_current_user_can'] = array( Capabilities::RUN_DIAGNOSTICS => true );
+			$empty = $this->render_view( 6 );
+			$this->assertSame( 5, substr_count( $empty, '>Not run</span>' ) );
+			$this->assertStringContainsString( 'No check starts automatically', $empty );
+			$this->assertStringNotContainsString( 'scalyn-health-result-summary', $empty );
+			$this->assertStringContainsString( 'step=7', $empty );
+			$api = $this->render_view( 6, 'sendgrid' );
+			$this->assertSame( 4, substr_count( $api, '>Not run</span>' ) );
+			$this->assertStringNotContainsString( 'data-check="smtp_tls"', $api );
+			$scope = array( 'provider' => 'smtp', 'domain' => '<script>domain</script>', 'results' => array(
+				array( 'check_name' => 'spf_record', 'status' => 'pass', 'created_at' => '2026-12-03 02:00:00', 'result_message' => 'SPF record found.' ),
+				array( 'check_name' => 'dkim_record', 'status' => 'unknown', 'result_message' => 'No selector <script>recorded</script>.', 'recommended_action' => 'Configure <script>selector</script>.', 'raw_result' => 'private_raw_fixture' ),
+				array( 'check_name' => 'dmarc_policy', 'status' => 'warn' ),
+				array( 'check_name' => 'smtp_tls', 'status' => 'error' ),
+			) );
+			$html = $this->render_view( 6, health_scope: $scope );
+			$this->assertStringContainsString( '>Passed</span>', $html );
+			$this->assertStringContainsString( '>Warning</span>', $html );
+			$this->assertStringContainsString( '>Unavailable</span>', $html );
+			$dom = new DOMDocument();
+			@$dom->loadHTML( $html );
+			$xpath = new DOMXPath( $dom );
+			$this->assertSame( 5, $xpath->query( '//details[@class="scalyn-health-check-disclosure" and not(@open) and not(@name)]' )->length );
+			$this->assertSame( 5, $xpath->query( '//details[@class="scalyn-health-check-disclosure"]/summary/span[contains(@class,"scalyn-health-check-status")]' )->length );
+			$this->assertSame( 5, $xpath->query( '//details[@class="scalyn-health-check-disclosure"]/div[@class="scalyn-health-check-detail"]' )->length );
+			$this->assertSame( 1, $xpath->query( '//div[@class="scalyn-health-result-summary" and not(ancestor::details)]' )->length );
+			$this->assertSame( 1, $xpath->query( '//div[@class="scalyn-health-result-summary"]//a' )->length );
+			$this->assertStringContainsString( 'Recorded: <time>2026-12-03 02:00:00</time>', $html );
+			$this->assertStringContainsString( 'SPF record found.', $html );
+			$this->assertStringContainsString( 'No selector &lt;script&gt;recorded&lt;/script&gt;.', $html );
+			$this->assertStringContainsString( 'Configure &lt;script&gt;selector&lt;/script&gt;.', $html );
+			$this->assertStringContainsString( 'No explanation was recorded for this check.', $html );
+			$this->assertStringContainsString( 'scalyn-health-check--pass', $html );
+			$this->assertStringContainsString( 'scalyn-health-check--unknown', $html );
+			$this->assertStringNotContainsString( 'private_raw_fixture', $html );
+			$this->assertSame( 2, substr_count( $html, '>Unknown</span>' ) );
+			$this->assertStringNotContainsString( '>Not run</span>', $html );
+			$this->assertStringContainsString( '&lt;script&gt;domain&lt;/script&gt;', $html );
+			$scope['results'][0]['status'] = 'fail';
+			$scope['results'][1]['status'] = '<script>invalid</script>';
+			$scope['health'] = array( 'overall_score' => 60, 'dns_score' => 60, 'created_at' => '2026-12-03 00:00:00', 'summary' => '<script>summary</script>' );
+			$html = $this->render_view( 6, health_scope: $scope );
+			$this->assertStringContainsString( '>Failed</span>', $html );
+			$this->assertStringContainsString( '60/100', $html );
+			$this->assertStringContainsString( '&lt;script&gt;summary&lt;/script&gt;', $html );
+			$this->assertStringNotContainsString( '<script>', $html );
+			$GLOBALS['_test_current_user_can'] = array();
+			$restricted = $this->render_view( 6, health_scope: $scope );
+			$this->assertStringNotContainsString( 'data-check=', $restricted );
+			$this->assertStringNotContainsString( '60/100', $restricted );
+			$this->assertStringNotContainsString( 'scalyn-health-result-summary', $restricted );
+			$this->assertStringNotContainsString( 'SPF record found.', $restricted );
+			$this->assertStringNotContainsString( 'id="scalyn-run-diagnostics"', $restricted );
+			$this->assertStringContainsString( 'Ask an administrator', $restricted );
+		} finally {
+			$GLOBALS['_test_current_user_can'] = $previous;
+		}
 	}
 
 	public function test_diagnostics_next_action_requires_capability(): void {
