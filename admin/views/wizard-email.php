@@ -38,9 +38,14 @@ defined( 'ABSPATH' ) || exit;
 				<p><?php esc_html_e( 'Review the message above and your provider settings, then use Send test email to try again.', 'scalyn-mail-relay' ); ?></p>
 			<?php endif; ?>
 		</div>
+	<?php elseif ( $settings->has_accepted_test_email() ) : ?>
+		<div class="scalyn-test-email-result scalyn-test-email-result--accepted" role="status">
+			<strong><?php esc_html_e( 'Previous test email accepted by provider', 'scalyn-mail-relay' ); ?></strong>
+			<p><?php esc_html_e( 'Acceptance is recorded for this configuration. The previous response is no longer available here. Check the receiving inbox and provider activity; acceptance does not confirm delivery.', 'scalyn-mail-relay' ); ?></p>
+		</div>
 	<?php else : ?>
 		<div class="scalyn-test-email-result scalyn-test-email-result--empty" role="status">
-			<strong><?php esc_html_e( 'No test email sent yet', 'scalyn-mail-relay' ); ?></strong>
+			<strong><?php esc_html_e( 'No test email acceptance recorded', 'scalyn-mail-relay' ); ?></strong>
 			<p><?php esc_html_e( 'The provider’s response appears here once you send.', 'scalyn-mail-relay' ); ?></p>
 		</div>
 	<?php endif; ?>

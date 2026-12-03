@@ -62,7 +62,7 @@ final class WizardViewTest extends TestCase {
 			$GLOBALS['_test_wp_options'][\Scalyn\MailRelay\Agency\AgencyRepository::OPTION] = array( 'managed' => true, 'providers' => true );
 		}
 		$connection_evidence = $evidence;
-		if ( 7 === $step && $ready ) {
+		if ( in_array( $step, array( 5, 7 ), true ) && $ready ) {
 			$settings->mark_test_email_accepted();
 			$this->assertTrue( $settings->is_provider_verified() );
 		}
@@ -355,9 +355,19 @@ final class WizardViewTest extends TestCase {
 		$this->assertStringContainsString( 'aria-describedby="scalyn-test-email-help"', $html );
 		$this->assertStringContainsString( 'required autocomplete="email"', $html );
 		$this->assertStringContainsString( 'This sends a real email', $html );
-		$this->assertStringContainsString( 'No test email sent yet', $html );
+		$this->assertStringContainsString( 'No test email acceptance recorded', $html );
 		$this->assertStringContainsString( 'role="status" hidden', $html );
 		$this->assertStringContainsString( 'step=6', $html );
+	}
+
+	public function test_email_step_retains_saved_acceptance_without_hiding_a_new_failure(): void {
+		$html = $this->render_view( 5, ready: true );
+		$this->assertStringContainsString( 'Previous test email accepted by provider', $html );
+		$this->assertStringNotContainsString( 'No test email acceptance recorded', $html );
+		$this->assertStringContainsString( 'acceptance does not confirm delivery', $html );
+		$failed = $this->render_view( 5, ready: true, result: array( 'success' => false, 'message' => 'Latest attempt failed.' ) );
+		$this->assertStringContainsString( 'Latest attempt failed.', $failed );
+		$this->assertStringNotContainsString( 'Previous test email accepted by provider', $failed );
 	}
 
 	public function test_email_step_distinguishes_acceptance_and_recoverable_failure(): void {
