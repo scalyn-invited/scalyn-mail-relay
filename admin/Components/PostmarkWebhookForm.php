@@ -127,8 +127,12 @@ final class PostmarkWebhookForm {
 		}
 	}
 
-	/** Renders public settings and empty credential inputs only. */
-	public function render(): void {
+	/**
+	 * Renders public settings and empty credential inputs only.
+	 *
+	 * @param bool $in_wizard Whether to use the compact wizard summary.
+	 */
+	public function render( bool $in_wizard = false ): void { // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.Found -- Consumed by the included view.
 		$this->handle();
 		if ( ! current_user_can( Capabilities::MANAGE_MAIL ) ) {
 			return;

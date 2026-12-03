@@ -30,7 +30,11 @@ if ( ! $config['configured'] ) {
 }
 ?>
 <details class="scalyn-card scalyn-webhook-source" <?php echo $notice || $config['enabled'] ? 'open' : ''; ?>>
-	<summary><?php esc_html_e( 'Advanced: Postmark delivery and bounce evidence (optional)', 'scalyn-mail-relay' ); ?></summary>
+	<?php if ( ! empty( $in_wizard ) ) : ?>
+		<?php require __DIR__ . '/wizard-webhook-summary.php'; ?>
+	<?php else : ?>
+		<summary><?php esc_html_e( 'Advanced: Postmark delivery and bounce evidence (optional)', 'scalyn-mail-relay' ); ?></summary>
+	<?php endif; ?>
 	<p><?php esc_html_e( 'Optional. Skip this section to finish mail setup. When enabled, Postmark reports whether each recipient’s mail server accepted or bounced a message. This never proves inbox placement and never changes the Accepted sending status.', 'scalyn-mail-relay' ); ?></p>
 
 	<?php if ( $notice ) : ?>

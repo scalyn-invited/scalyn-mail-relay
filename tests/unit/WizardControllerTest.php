@@ -62,6 +62,122 @@ final class WizardTestProvider implements ProviderInterface {
 
 final class WizardControllerTest extends TestCase {
 
+	public function test_redirected_page_does_not_certify_changed_settings_from_old_success(): void {
+		$GLOBALS['_test_current_user_can'][ Capabilities::MANAGE_SETTINGS ] = true;
+		$GLOBALS['_test_wp_options']['scalyn_mail_relay_db_version'] = SCALYN_MAIL_RELAY_DB_VERSION;
+		$settings = new SettingsRepository( $this->cipher );
+		$settings->save( array( 'provider' => array( 'active' => 'smtp' ), 'smtp' => array( 'host' => 'smtp.example.test', 'port' => 587, 'from_email' => 'sender@a.test' ) ) );
+		$settings->configure( 'import' );
+		$prior_db = $GLOBALS['wpdb'] ?? null;
+		$query = $_GET;
+		try {
+			$GLOBALS['wpdb'] = new WpdbStub();
+			$this->post_step( 4, array( 'configuration_revision' => $settings->get_diagnostic_revision() ) );
+			$this->run_handle();
+			$this->assertTrue( get_transient( 'scalyn_wizard_conn_1' )['success'] );
+			$changed = new SettingsRepository( $this->cipher );
+			$this->assertTrue( $changed->save( array( 'smtp' => array( 'host' => 'smtp.example.test', 'port' => 587, 'from_email' => 'sender@b.test' ) ) ) );
+			$this->assertFalse( $changed->is_provider_verified() );
+			// The redirect is a new request, with a fresh lazy container snapshot.
+			( new ReflectionProperty( Plugin::class, 'instance' ) )->setValue( null, null );
+			Plugin::instance()->container()->set( ProviderRegistry::class, $this->registry );
+			Plugin::instance()->container()->set( SettingsRepository::class, $changed );
+			Plugin::instance()->container()->set( \Scalyn\MailRelay\Core\ConnectionVerification::class, new \Scalyn\MailRelay\Core\ConnectionVerification( $changed, $this->registry, new \Scalyn\MailRelay\Database\ConnectionEvidenceRepository() ) );
+			$_GET = array( 'step' => '4' );
+			ob_start();
+			try {
+				( new \Scalyn\MailRelay\Admin\Pages\WizardPage() )->render();
+				$html = ob_get_contents();
+			} finally { ob_end_clean(); }
+			$this->assertStringContainsString( 'b.test', $html );
+			$this->assertStringContainsString( 'scalyn-connection-result--unknown', $html );
+			$this->assertStringNotContainsString( 'Connection verified', $html );
+			$this->assertStringContainsString( 'Previous test request', $html );
+			$this->assertFalse( get_transient( 'scalyn_wizard_conn_1' ) );
+			$this->assertFalse( $this->provider->send_called );
+		} finally {
+			$GLOBALS['wpdb'] = $prior_db;
+			$_GET = $query;
+		}
+	}
+
+	public function test_skipped_optional_steps_remain_navigation_history_on_actual_completion_page(): void {
+		$GLOBALS['_test_current_user_can'][ Capabilities::MANAGE_SETTINGS ] = true;
+		$GLOBALS['_test_wp_options']['scalyn_mail_relay_db_version'] = SCALYN_MAIL_RELAY_DB_VERSION;
+		$settings = new SettingsRepository( $this->cipher );
+		$settings->save( array( 'provider' => array( 'active' => 'smtp' ), 'smtp' => array( 'host' => 'smtp.example.test', 'port' => 587, 'from_email' => 'sender@example.test' ) ) );
+		$settings->mark_provider_verified();
+		Plugin::instance()->container()->set( \Scalyn\MailRelay\Diagnostics\CurrentDiagnostics::class, new \Scalyn\MailRelay\Diagnostics\CurrentDiagnostics(
+			new \Scalyn\MailRelay\Database\DiagnosticRepository(),
+			new \Scalyn\MailRelay\Database\HealthScoreRepository(),
+			$settings,
+			new \Scalyn\MailRelay\Diagnostics\DiagnosticContextBuilder()
+		) );
+		$prior_db = $GLOBALS['wpdb'] ?? null;
+		$query = $_GET;
+		try {
+			$GLOBALS['wpdb'] = new WpdbStub();
+			$_GET = array( 'step' => '7' );
+			foreach ( array( false, true ) as $allowed ) {
+				$GLOBALS['_test_current_user_can'][ Capabilities::RUN_DIAGNOSTICS ] = $allowed;
+				ob_start();
+				try {
+					( new \Scalyn\MailRelay\Admin\Pages\WizardPage() )->render();
+					$html = ob_get_contents();
+				} finally { ob_end_clean(); }
+				$this->assertStringContainsString( 'Step 7 of 7', $html );
+				$this->assertStringContainsString( 'No acceptance recorded', $html );
+				$this->assertStringContainsString( $allowed ? 'Not run for this configuration' : 'Restricted', $html );
+				$dom = new DOMDocument();
+				@$dom->loadHTML( $html );
+				$xpath = new DOMXPath( $dom );
+				foreach ( array( 5, 6 ) as $step ) {
+					$rail_step = $xpath->query( '//ol[@class="scalyn-wizard-steps"]/li[' . $step . ']' )->item( 0 );
+					$this->assertStringContainsString( 'Previous step', $rail_step->textContent );
+					$this->assertStringNotContainsString( 'Completed', $rail_step->textContent );
+					$this->assertStringNotContainsString( '✓', $rail_step->textContent );
+					$this->assertStringNotContainsString( '--complete', $rail_step->getAttribute( 'class' ) );
+				}
+			}
+			$this->assertFalse( $this->provider->send_called );
+			$this->assertSame( array(), $this->provider->last_connection_config );
+		} finally {
+			$GLOBALS['wpdb'] = $prior_db;
+			$_GET = $query;
+		}
+	}
+
+	public function test_completion_reads_current_connection_evidence_without_testing_provider(): void {
+		$GLOBALS['_test_current_user_can'][ Capabilities::MANAGE_SETTINGS ] = true;
+		$GLOBALS['_test_wp_options']['scalyn_mail_relay_db_version'] = SCALYN_MAIL_RELAY_DB_VERSION;
+		$settings = new SettingsRepository( $this->cipher );
+		$settings->save( array( 'provider' => array( 'active' => 'smtp' ), 'smtp' => array( 'host' => 'smtp.example.test', 'port' => 587, 'from_email' => 'sender@example.test' ) ) );
+		$settings->mark_test_email_accepted();
+		$this->assertTrue( $settings->is_provider_verified() );
+		$prior_db = $GLOBALS['wpdb'] ?? null;
+		$query = $_GET;
+		$_GET = array( 'step' => '7' );
+		try {
+			$db = new WpdbStub();
+			$GLOBALS['wpdb'] = $db;
+			foreach ( array( 'passed' => 'Passed', 'failed' => 'Failed', 'stale' => 'Stale — run a new connection test', 'unknown' => 'No current verification' ) as $state => $label ) {
+				$time = gmdate( 'Y-m-d H:i:s', time() - ( 'stale' === $state ? 8 * DAY_IN_SECONDS : 60 ) ) . '.000000';
+				$db->get_row_return = 'unknown' === $state ? null : array( 'status' => 'stale' === $state ? 'passed' : $state, 'started_at' => $time, 'checked_at' => $time );
+				ob_start();
+				try {
+					( new \Scalyn\MailRelay\Admin\Pages\WizardPage() )->render();
+					$html = ob_get_contents();
+				} finally { ob_end_clean(); }
+				$this->assertMatchesRegularExpression( '~Connection test</dt><dd><span[^>]*>' . preg_quote( $label, '~' ) . '</span></dd>~u', $html );
+			}
+			$this->assertSame( array(), $this->provider->last_connection_config );
+			$this->assertFalse( $this->provider->send_called );
+		} finally {
+			$GLOBALS['wpdb'] = $prior_db;
+			$_GET = $query;
+		}
+	}
+
 	public function test_verification_audit_records_correlated_outcomes_without_response(): void {
 		$events = array();
 		$GLOBALS['_test_wp_actions'][\Scalyn\MailRelay\Core\HookNames::AUDIT_EVENT] = static function($event) use (&$events) { $events[] = $event; };

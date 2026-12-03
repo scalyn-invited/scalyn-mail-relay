@@ -6,6 +6,28 @@
  */
 
 defined( 'ABSPATH' ) || exit;
+
+if ( $in_wizard ) {
+	$api_id           = 'postmark';
+	$api_name         = 'Postmark';
+	$api_prefix       = 'pm';
+	$api_mark         = 'P';
+	$api_heading      = __( 'Configure Postmark', 'scalyn-mail-relay' );
+	$api_description  = __( 'Save your sender and Server API token here, then continue to connection verification. Saving changes the Postmark configuration used by this site.', 'scalyn-mail-relay' );
+	$api_sender_help  = __( 'Use a sender address authorized in Postmark.', 'scalyn-mail-relay' );
+	$api_sender_note  = __( 'Sender verification and domain authentication are configured in Postmark.', 'scalyn-mail-relay' );
+	$api_key_label    = __( 'Server API token', 'scalyn-mail-relay' );
+	$api_saved_label  = __( 'Server API token saved', 'scalyn-mail-relay' );
+	$api_empty_label  = __( 'No Server API token is stored yet.', 'scalyn-mail-relay' );
+	$api_action_label = __( 'Server API token action', 'scalyn-mail-relay' );
+	$api_new_label    = __( 'New Server API token', 'scalyn-mail-relay' );
+	$api_key_help     = __( 'Use a Live Server API token, not an Account API token or POSTMARK_API_TEST. This adapter uses only the default outbound transactional stream. The saved key is never displayed. Leave this blank when keeping or removing a key. Sender verification and domain authentication are configured in Postmark.', 'scalyn-mail-relay' );
+	$api_remove_help  = __( 'I confirm removal of the saved Server API token. This does not revoke the key at Postmark.', 'scalyn-mail-relay' );
+	$api_save_label   = __( 'Save Postmark configuration', 'scalyn-mail-relay' );
+	$api_placeholder  = __( 'Paste your Postmark Server API token', 'scalyn-mail-relay' );
+	require __DIR__ . '/wizard-api-provider.php';
+	return;
+}
 ?>
 <section class="<?php echo $in_wizard ? 'scalyn-wizard-provider-form' : 'scalyn-card'; ?>" aria-labelledby="scalyn-postmark-heading">
 	<h2 id="scalyn-postmark-heading"><?php echo esc_html( $in_wizard ? __( 'Configure Postmark', 'scalyn-mail-relay' ) : __( 'Postmark settings', 'scalyn-mail-relay' ) ); ?></h2>
@@ -43,7 +65,7 @@ defined( 'ABSPATH' ) || exit;
 				<option value="replace" <?php selected( $config['has_key'], false ); ?>><?php esc_html_e( 'Add or replace key', 'scalyn-mail-relay' ); ?></option>
 				<option value="remove"><?php esc_html_e( 'Remove saved key', 'scalyn-mail-relay' ); ?></option>
 			</select></p>
-			<p><label for="pm-api-key"><?php esc_html_e( 'New Server API token (only for Add or replace)', 'scalyn-mail-relay' ); ?></label><br />
+			<p><label for="pm-api-key"><?php esc_html_e( 'New Server API token', 'scalyn-mail-relay' ); ?></label><br />
 			<input id="pm-api-key" name="api_key" type="password" maxlength="512" autocomplete="new-password" value="" aria-describedby="pm-key-help" /></p>
 			<p id="pm-key-help"><?php esc_html_e( 'Use a Live Server API token, not an Account API token or POSTMARK_API_TEST. This adapter uses only the default outbound transactional stream. The saved key is never displayed. Leave this blank when keeping or removing a key. Sender verification and domain authentication are configured in Postmark.', 'scalyn-mail-relay' ); ?></p>
 			<p><label><input type="checkbox" name="confirm_remove" value="1" /> <?php esc_html_e( 'I confirm removal of the saved Server API token. This does not revoke the key at Postmark.', 'scalyn-mail-relay' ); ?></label></p>

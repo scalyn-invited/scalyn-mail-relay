@@ -86,8 +86,10 @@ final class SendGridSettingsForm {
 	 * Renders only public settings and fixed save feedback.
 	 *
 	 * @param bool $in_wizard Whether to keep configuration inside wizard step 3.
+	 * @param bool $defer_actions Whether the wizard renders actions in its shared footer.
 	 */
-	public function render( bool $in_wizard = false ): void {
+	public function render( bool $in_wizard = false, bool $defer_actions = false ): void {
+		$defer_actions = $in_wizard && $defer_actions;
 		$this->handle();
 		$can_manage = current_user_can( Capabilities::MANAGE_MAIL ) && ! \Scalyn\MailRelay\Agency\ManagedAccess::is_locked( 'providers' );
 		$notice     = $this->notice;

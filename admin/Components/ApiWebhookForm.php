@@ -73,8 +73,12 @@ final class ApiWebhookForm {
 		unset( $input );
 	}
 
-	/** Displays only the safe public projection. */
-	public function render(): void {
+	/**
+	 * Displays only the safe public projection.
+	 *
+	 * @param bool $in_wizard Whether to use the compact wizard summary.
+	 */
+	public function render( bool $in_wizard = false ): void { // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.Found -- Consumed by the included view.
 		$this->handle();
 		if ( ! current_user_can( Capabilities::MANAGE_MAIL ) ) {
 			return; }

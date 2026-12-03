@@ -101,13 +101,34 @@ final class WizardPage {
 			// 'password' deliberately omitted — never passed to template.
 		);
 		$smtp_has_password = $smtp_raw['has_password'];
+		$smtp_has_username = $smtp_raw['has_username'];
 		$sendgrid_settings = $settings->get_sendgrid_settings();
 
 		// Step 3 validation errors (from previous failed POST).
 		$step3_errors = $this->consume_transient( 'step3_errors' );
 
 		// Step 4 connection test result (from previous POST).
-		$conn_result = $this->consume_transient( 'conn' );
+		$conn_result         = $this->consume_transient( 'conn' );
+		$connection          = null;
+		$connection_evidence = in_array( $current_step, array( 4, 7 ), true )
+			? $container->get( \Scalyn\MailRelay\Core\ConnectionVerification::class )->current()
+			: array();
+		if ( 4 === $current_step ) {
+			$public_config = match ( $active_provider_id ) {
+				'brevo' => $settings->get_brevo_settings(),
+				'smtp2go' => $settings->get_smtp2go_settings(),
+				'sendgrid' => $settings->get_sendgrid_settings(),
+				'postmark' => $settings->get_postmark_settings(),
+				default => $smtp_raw,
+			};
+			$connection = \Scalyn\MailRelay\Admin\WizardConnectionPresenter::present(
+				$active_provider_id,
+				$registered_providers[ $active_provider_id ] ?? __( 'Unknown', 'scalyn-mail-relay' ),
+				$public_config,
+				$connection_evidence,
+				$conn_result
+			);
+		}
 
 		// Step 5 test email result (from previous POST).
 		$email_result = $this->consume_transient( 'email' );
