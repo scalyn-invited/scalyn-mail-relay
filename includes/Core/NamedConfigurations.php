@@ -146,7 +146,10 @@ final class NamedConfigurations {
 		if ( ( $before['provider']['active'] ?? '' ) !== $provider ) {
 			// Providers not covered by NamedConfigurations (e.g. Gmail) have no stored
 			// configurations and can be switched to freely from a named-config context.
+			// Clear the active slot so get_active_configuration_id() returns '' while Gmail
+			// is active; the slot is restored when the user selects a named configuration.
 			if ( ! in_array( $provider, self::PROVIDERS, true ) ) {
+				$next['configurations']['active'] = '';
 				return $next;
 			}
 			foreach ( $before['configurations']['items'] as $id => $item ) {

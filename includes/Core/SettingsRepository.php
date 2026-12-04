@@ -1093,8 +1093,22 @@ final class SettingsRepository {
 		return $saved;
 	}
 
-	/** Returns the opaque current diagnostic configuration revision. */
+	/**
+	 * Returns the opaque current diagnostic configuration revision.
+	 *
+	 * When Gmail is the active provider the evidence revision is maintained
+	 * independently of the shared named-configuration diagnostic_revision, which
+	 * belongs to the active SMTP/API named configuration slot. This prevents a Gmail
+	 * connection check recorded before a sender change, a new grant, or a disconnect
+	 * from remaining current after any of those operations.
+	 */
 	public function get_diagnostic_revision(): string {
+		if ( 'gmail' === $this->get_active_provider_id() ) {
+			$rev = (string) ( $this->data['gmail_diagnostic_revision'] ?? '' );
+			if ( '' !== $rev ) {
+				return $rev;
+			}
+		}
 		return (string) ( $this->data['diagnostic_revision'] ?? '' );
 	}
 
@@ -1288,6 +1302,28 @@ final class SettingsRepository {
 			$this->loaded = $stored;
 			$this->data   = is_array( $stored ) ? array_replace_recursive( self::DEFAULTS, $stored ) : self::DEFAULTS;
 		}
+		// Gmail's evidence revision is seeded by save_gmail_tokens/save_gmail_client via
+		// with_diagnostic_revision(). For sites upgraded while Gmail is active the field is
+		// absent, and get_diagnostic_revision() falls back to the shared diagnostic_revision
+		// (the named SMTP slot's revision), allowing stale evidence to stay current.
+		// Check the raw field directly — not through the fallback — so the upgrade case is
+		// caught even when diagnostic_revision itself is non-empty.
+		if ( 'gmail' === $this->get_active_provider_id() && '' === (string) ( $this->data['gmail_diagnostic_revision'] ?? '' ) ) {
+			$next                              = $this->data;
+			$next['gmail_diagnostic_revision'] = wp_generate_uuid4();
+			// On upgraded installs the named-configuration active slot may still point to
+			// the previous SMTP item (old code did not clear it on SMTP→Gmail switch).
+			// Clear it in the same atomic persist() call so the catalogue correctly reports
+			// no active identity while Gmail is in use.
+			if ( isset( $next['configurations'] ) ) {
+				$next['configurations']['active'] = '';
+			}
+			if ( ! $this->persist( $next ) ) {
+				throw new \RuntimeException( 'Diagnostic configuration could not be saved.' );
+			}
+			$this->data = $next;
+			return $this->get_diagnostic_revision();
+		}
 		if ( '' === $this->get_diagnostic_revision() && ! $this->save( array() ) ) {
 			throw new \RuntimeException( 'Diagnostic configuration could not be saved.' );
 		}
@@ -1311,7 +1347,18 @@ final class SettingsRepository {
 					\Scalyn\MailRelay\Agency\ManagedAccess::assert_unlocked( 'smtp' === $provider ? 'smtp' : 'providers' );
 				}
 			}
-			return NamedConfigurations::synchronize( $before, $next, $this->cipher ?? new CredentialCipher() );
+			$next = NamedConfigurations::synchronize( $before, $next, $this->cipher ?? new CredentialCipher() );
+			// Gmail has no named-configuration slot. NamedConfigurations::synchronize() returns
+			// $next unchanged for Gmail, so the shared diagnostic_revision (which belongs to the
+			// active SMTP/API item) is never bumped on Gmail changes — but that leaves Gmail
+			// evidence scoped to the SMTP item's revision. Advance an independent Gmail revision
+			// whenever the gmail config block itself changes (credentials, sender, tokens, or
+			// disconnect). save_refreshed_access_token() bypasses this method entirely, so
+			// routine access-token renewals leave the revision stable.
+			if ( ( $before['gmail'] ?? array() ) !== ( $next['gmail'] ?? array() ) ) {
+				$next['gmail_diagnostic_revision'] = wp_generate_uuid4();
+			}
+			return $next;
 		}
 		$provider = (string) ( $next['provider']['active'] ?? '' );
 		if ( empty( $before['diagnostic_revision'] )
