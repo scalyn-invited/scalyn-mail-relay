@@ -1310,14 +1310,18 @@ final class SettingsRepository {
 		// Check the raw field directly — not through the fallback — so the upgrade case is
 		// caught even when diagnostic_revision itself is non-empty.
 		if ( 'gmail' === $this->get_active_provider_id() && '' === (string) ( $this->data['gmail_diagnostic_revision'] ?? '' ) ) {
-			$next                              = $this->data;
-			$next['gmail_diagnostic_revision'] = wp_generate_uuid4();
-			// On upgraded installs the named-configuration active slot may still point to
-			// the previous SMTP item (old code did not clear it on SMTP→Gmail switch).
-			// Clear it in the same atomic persist() call so the catalogue correctly reports
-			// no active identity while Gmail is in use.
+			$next = $this->data;
 			if ( isset( $next['configurations'] ) ) {
-				$next['configurations']['active'] = '';
+				// Named-configurations upgrade path: create a fresh revision to ensure
+				// evidence scoped to the shared SMTP revision is not carried forward.
+				// Clear the stale active pointer in the same atomic write.
+				$next['gmail_diagnostic_revision'] = wp_generate_uuid4();
+				$next['configurations']['active']  = '';
+			} else {
+				// Plain installation upgrade path: adopt the existing diagnostic_revision
+				// so evidence recorded before this field existed remains current.
+				$existing                          = (string) ( $this->data['diagnostic_revision'] ?? '' );
+				$next['gmail_diagnostic_revision'] = '' !== $existing ? $existing : wp_generate_uuid4();
 			}
 			if ( ! $this->persist( $next ) ) {
 				throw new \RuntimeException( 'Diagnostic configuration could not be saved.' );
@@ -1367,6 +1371,11 @@ final class SettingsRepository {
 			|| ( $before[ $provider ] ?? array() ) !== ( $next[ $provider ] ?? array() )
 			|| ( $before['advanced']['dkim_selector'] ?? '' ) !== ( $next['advanced']['dkim_selector'] ?? '' ) ) {
 			$next['diagnostic_revision'] = wp_generate_uuid4();
+		}
+		// Also advance the Gmail revision when the gmail config block changes in a
+		// plain (no named configurations) installation.
+		if ( ( $before['gmail'] ?? array() ) !== ( $next['gmail'] ?? array() ) ) {
+			$next['gmail_diagnostic_revision'] = wp_generate_uuid4();
 		}
 		return $next;
 	}

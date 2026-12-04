@@ -110,7 +110,11 @@ final class NamedConfigurations {
 			throw new \InvalidArgumentException( 'Archived configurations cannot be selected.' );
 		}
 		$old_revision = $data['diagnostic_revision'] ?? '';
-		if ( '' !== $old_revision ) {
+		$old_provider = (string) ( $data['provider']['active'] ?? '' );
+		// Only snapshot outgoing progress when the outgoing provider owns a named-
+		// configuration slot. Gmail (and future out-of-catalogue providers) have no
+		// slot; their progress must not contaminate SMTP or other named revisions.
+		if ( '' !== $old_revision && in_array( $old_provider, self::PROVIDERS, true ) ) {
 			$data['configurations']['progress'][ $old_revision ] = $data['provider'];
 		}
 		$snapshot = $data['configurations']['revisions'][ $item['revision'] ];
@@ -149,6 +153,17 @@ final class NamedConfigurations {
 			// Clear the active slot so get_active_configuration_id() returns '' while Gmail
 			// is active; the slot is restored when the user selects a named configuration.
 			if ( ! in_array( $provider, self::PROVIDERS, true ) ) {
+				// Snapshot the outgoing named-configuration's progress before leaving,
+				// so that it can be restored when the user selects it again later.
+				// Only snapshot when the outgoing provider owns the active slot.
+				$old_id       = $before['configurations']['active'] ?? '';
+				$old_revision = $before['diagnostic_revision'] ?? '';
+				if ( '' !== $old_id && '' !== $old_revision ) {
+					$old_item_provider = $before['configurations']['items'][ $old_id ]['provider'] ?? '';
+					if ( in_array( $old_item_provider, self::PROVIDERS, true ) ) {
+						$next['configurations']['progress'][ $old_revision ] = $before['provider'];
+					}
+				}
 				$next['configurations']['active'] = '';
 				return $next;
 			}

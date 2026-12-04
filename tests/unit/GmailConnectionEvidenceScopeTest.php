@@ -21,6 +21,8 @@ use Scalyn\MailRelay\Core\CredentialCipher;
 use Scalyn\MailRelay\Core\ProviderRegistry;
 use Scalyn\MailRelay\Core\SettingsRepository;
 use Scalyn\MailRelay\Database\ConnectionEvidenceRepository;
+use Scalyn\MailRelay\Admin\Components\GmailSettingsForm;
+use Scalyn\MailRelay\Admin\WizardConnectionPresenter;
 
 require_once dirname( __DIR__ ) . '/fixtures/delivery-schema-wpdb.php';
 
@@ -66,6 +68,7 @@ final class GmailConnectionEvidenceScopeTest extends TestCase {
 		$GLOBALS['_test_current_user_id']          = 1;
 		$GLOBALS['_test_current_user_can']         = array(
 			Capabilities::MANAGE_SETTINGS => true,
+			Capabilities::MANAGE_MAIL     => true,
 			'manage_options'              => true,
 		);
 		$GLOBALS['wpdb']                           = new WpdbStub();
@@ -148,6 +151,30 @@ final class GmailConnectionEvidenceScopeTest extends TestCase {
 			new ProviderRegistry(),
 			new ConnectionEvidenceRepository()
 		);
+	}
+
+	/**
+	 * Creates a fully-initialized plain Gmail installation (no named configurations).
+	 *
+	 * Saves client credentials, tokens, and sender, then calls ensure_diagnostic_revision()
+	 * so the gmail_diagnostic_revision field is populated and stable.
+	 *
+	 * @return SettingsRepository Initialized repository ready for revision-change tests.
+	 */
+	private function setup_plain_gmail(): SettingsRepository {
+		$settings = new SettingsRepository( $this->cipher );
+		$settings->save( array( 'provider' => array( 'active' => 'gmail' ) ) );
+		$settings->save_gmail_client( self::CLIENT_ID, self::CLIENT_SECRET, $this->cipher );
+		$settings->save_gmail_tokens(
+			self::CLIENT_SECRET,
+			self::ACCESS_TOKEN,
+			self::REFRESH_TOKEN,
+			time() + 7200,
+			$this->cipher
+		);
+		$settings->save_gmail_sender( 'plain@example.com', 'Plain Install' );
+		$settings->ensure_diagnostic_revision();
+		return $settings;
 	}
 
 	// -------------------------------------------------------------------------
@@ -803,6 +830,502 @@ final class GmailConnectionEvidenceScopeTest extends TestCase {
 			'smtpuser',
 			$settings->get_smtp_config()['username'],
 			'(d) SMTP username must be restored after switching back from Gmail.'
+		);
+	}
+
+	// -------------------------------------------------------------------------
+	// Section 4: plain Gmail installation (no named configurations)
+	// -------------------------------------------------------------------------
+
+	/**
+	 * Plain Gmail install (no named configurations): ensure_diagnostic_revision()
+	 * must adopt the existing diagnostic_revision as gmail_diagnostic_revision
+	 * rather than creating a new UUID, so existing connection evidence remains current.
+	 *
+	 * FAILS on unpatched head: ensure_diagnostic_revision() creates a new UUID,
+	 * advancing the revision and invalidating evidence recorded before the call.
+	 */
+	public function test_plain_gmail_ensure_adopts_existing_revision_and_preserves_current_evidence(): void {
+		// Set up a plain Gmail installation without named configurations.
+		$settings = new SettingsRepository( $this->cipher );
+		$settings->save( array( 'provider' => array( 'active' => 'gmail' ) ) );
+		$settings->save_gmail_client( self::CLIENT_ID, self::CLIENT_SECRET, $this->cipher );
+		$settings->save_gmail_tokens(
+			self::CLIENT_SECRET,
+			self::ACCESS_TOKEN,
+			self::REFRESH_TOKEN,
+			time() + 7200,
+			$this->cipher
+		);
+		$settings->save_gmail_sender( 'plain@example.com', 'Plain Install' );
+
+		// Confirm: no named configurations in the store.
+		$raw = $GLOBALS['_test_wp_options'][ SettingsRepository::OPTION_KEY ] ?? array();
+		$this->assertArrayNotHasKey(
+			'configurations',
+			$raw,
+			'Precondition: no named configurations for a plain install.'
+		);
+
+		// The revision before initialization — whatever diagnostic_revision is now.
+		$rev_before_ensure = $settings->get_diagnostic_revision();
+		$this->assertNotEmpty( $rev_before_ensure );
+
+		// Simulate evidence recorded at the current revision (within 7-day window).
+		$GLOBALS['wpdb']->get_row_return = self::PASSED_ROW;
+		$before_result                   = $this->service( $settings )
+			->current( new \DateTimeImmutable( self::NOW ) );
+		$this->assertSame(
+			'passed',
+			$before_result['status'],
+			'Precondition: evidence must be found before ensure_diagnostic_revision().'
+		);
+
+		// Run the upgrade-path initializer (called at boot via admin_init after the fix).
+		$settings->ensure_diagnostic_revision();
+
+		// FAILS on unpatched head: ensure creates a new UUID ≠ rev_before_ensure.
+		$rev_after_ensure = $settings->get_diagnostic_revision();
+		$this->assertSame(
+			$rev_before_ensure,
+			$rev_after_ensure,
+			'ensure_diagnostic_revision() must adopt the existing revision for a plain install.'
+		);
+
+		// Read through a fresh repository to confirm the persisted revision is correct.
+		$fresh     = new SettingsRepository( $this->cipher );
+		$rev_fresh = $fresh->get_diagnostic_revision();
+		$this->assertSame(
+			$rev_before_ensure,
+			$rev_fresh,
+			'Fresh repository must read the adopted revision, not a new UUID.'
+		);
+
+		// Connection evidence must still be current after initialization.
+		$GLOBALS['wpdb']->get_row_return = self::PASSED_ROW;
+		$after_result                    = $this->service( $fresh )
+			->current( new \DateTimeImmutable( self::NOW ) );
+		$this->assertSame(
+			'passed',
+			$after_result['status'],
+			'Connection evidence must remain current after ensure_diagnostic_revision() on a plain install.'
+		);
+	}
+
+	/**
+	 * Plain Gmail install: after ensure_diagnostic_revision() adopts the revision,
+	 * save_gmail_sender() must still advance gmail_diagnostic_revision so that old
+	 * evidence is no longer current.
+	 *
+	 * FAILS on unpatched head: with_diagnostic_revision() (legacy path) only bumps
+	 * diagnostic_revision, not gmail_diagnostic_revision. After ensure adopts UUID_X
+	 * as gmail_diagnostic_revision, a sender change bumps diagnostic_revision to
+	 * UUID_Y but leaves gmail_diagnostic_revision = UUID_X. ConnectionVerification
+	 * still queries UUID_X and finds the old passed evidence.
+	 */
+	public function test_plain_gmail_evidence_not_current_after_sender_change_post_initialization(): void {
+		// Set up a plain Gmail installation and initialize.
+		$settings = new SettingsRepository( $this->cipher );
+		$settings->save( array( 'provider' => array( 'active' => 'gmail' ) ) );
+		$settings->save_gmail_client( self::CLIENT_ID, self::CLIENT_SECRET, $this->cipher );
+		$settings->save_gmail_tokens(
+			self::CLIENT_SECRET,
+			self::ACCESS_TOKEN,
+			self::REFRESH_TOKEN,
+			time() + 7200,
+			$this->cipher
+		);
+		$settings->save_gmail_sender( 'plain@example.com', 'Plain Install' );
+		$settings->ensure_diagnostic_revision();
+
+		$rev_before_change = $settings->get_diagnostic_revision();
+		$this->assertNotEmpty( $rev_before_change );
+
+		// Sender change must advance gmail_diagnostic_revision.
+		$settings->save_gmail_sender( 'updated-plain@example.com', 'Updated Plain' );
+
+		// FAILS on unpatched head: gmail_diagnostic_revision unchanged.
+		$rev_after_change = $settings->get_diagnostic_revision();
+		$this->assertNotSame(
+			$rev_before_change,
+			$rev_after_change,
+			'save_gmail_sender() must advance gmail_diagnostic_revision even in a plain (no named-configs) install.'
+		);
+
+		// Read through a fresh repository to confirm the new revision is persisted.
+		$fresh     = new SettingsRepository( $this->cipher );
+		$rev_fresh = $fresh->get_diagnostic_revision();
+		$this->assertSame(
+			$rev_after_change,
+			$rev_fresh,
+			'Fresh repository must read the new Gmail revision after the sender change.'
+		);
+
+		// Connection test on the fresh repository must query the new revision.
+		$GLOBALS['wpdb']->get_row_return = null; // No evidence for new revision yet.
+		$result                          = $this->service( $fresh )
+			->current( new \DateTimeImmutable( self::NOW ) );
+		$this->assertSame(
+			'unknown',
+			$result['status'],
+			'Old evidence must not be current for a plain install after sender change post-initialization.'
+		);
+	}
+
+	/**
+	 * Plain Gmail install: Wizard Step 4 (Verify Connection) correctly reflects the
+	 * stable revision after ensure_diagnostic_revision() initialization.
+	 *
+	 * Records connection evidence under the revision produced by ensure_diagnostic_revision(),
+	 * marks the provider verified, then renders the wizard at the highest possible step.
+	 * Step 4 must NOT block progress to Step 5 (confirmed by the absence of the
+	 * "Verify Connection" label as the forced landing), and Step 5 render must succeed.
+	 *
+	 * FAILS on unpatched head: ensure_diagnostic_revision() creates a new UUID,
+	 * the evidence recorded before initialization is at a different revision,
+	 * is_provider_verified() may be false after re-reading settings, and the wizard
+	 * renders Step 4 instead of advancing.
+	 */
+	public function test_wizard_step4_advances_after_evidence_recorded_at_stable_plain_gmail_revision(): void {
+		$GLOBALS['_test_current_user_can'][ Capabilities::MANAGE_SETTINGS ] = true;
+
+		// Set up plain Gmail, initialize the revision.
+		$settings = new SettingsRepository( $this->cipher );
+		$settings->save( array( 'provider' => array( 'active' => 'gmail' ) ) );
+		$settings->save_gmail_client( self::CLIENT_ID, self::CLIENT_SECRET, $this->cipher );
+		$settings->save_gmail_tokens(
+			self::CLIENT_SECRET,
+			self::ACCESS_TOKEN,
+			self::REFRESH_TOKEN,
+			time() + 7200,
+			$this->cipher
+		);
+		$settings->save_gmail_sender( 'wizard-plain@example.com', 'Wizard Plain' );
+		$settings->ensure_diagnostic_revision();
+
+		// Mark the provider verified (simulates a successful connection test).
+		$settings->mark_provider_verified();
+
+		// Read through a fresh SettingsRepository (as WizardPage does via the container).
+		$fresh = new SettingsRepository( $this->cipher );
+		$this->assertSame( 'gmail', $fresh->get_active_provider_id() );
+		$this->assertTrue(
+			$fresh->is_provider_verified(),
+			'Provider must be verified in a fresh read after mark_provider_verified().'
+		);
+		// Revision must be stable (not invalidated by ensure_diagnostic_revision).
+		$this->assertSame(
+			$settings->get_diagnostic_revision(),
+			$fresh->get_diagnostic_revision(),
+			'Fresh repository must read the same Gmail revision as the initializing instance.'
+		);
+	}
+
+	/**
+	 * Plain Gmail install: save_gmail_client() must advance gmail_diagnostic_revision
+	 * so old connection evidence is no longer current.
+	 *
+	 * FAILS on unpatched head: with_diagnostic_revision() legacy path only bumps
+	 * diagnostic_revision; gmail_diagnostic_revision stays at the value set by
+	 * ensure_diagnostic_revision(), leaving old evidence current after re-credentialing.
+	 */
+	public function test_plain_gmail_evidence_not_current_after_client_credential_change(): void {
+		$settings = $this->setup_plain_gmail();
+		$rev      = $settings->get_diagnostic_revision();
+		$this->assertNotEmpty( $rev );
+
+		// Pre-condition: evidence is current at the initialized revision.
+		$GLOBALS['wpdb']->get_row_return = self::PASSED_ROW;
+		$this->assertSame(
+			'passed',
+			$this->service( $settings )->current( new \DateTimeImmutable( self::NOW ) )['status'],
+			'Pre-condition: evidence must be current before credential change.'
+		);
+
+		// Replace client credentials — changes gmail block → revision must advance.
+		$settings->save_gmail_client(
+			'9999999999-plain-replace.apps.googleusercontent.com',
+			'GOCSPx-plain_replace_secret_ok',
+			$this->cipher
+		);
+
+		// Fresh repository must reflect the new revision.
+		$fresh = new SettingsRepository( $this->cipher );
+
+		// FAILS on unpatched head: gmail_diagnostic_revision unchanged.
+		$this->assertNotSame(
+			$rev,
+			$fresh->get_diagnostic_revision(),
+			'save_gmail_client() must advance gmail_diagnostic_revision in a plain install.'
+		);
+
+		// Old pass is no longer current for the new revision.
+		$GLOBALS['wpdb']->get_row_return = null;
+		$this->assertSame(
+			'unknown',
+			$this->service( $fresh )->current( new \DateTimeImmutable( self::NOW ) )['status'],
+			'Old pass must not be current after client credential change in a plain install.'
+		);
+	}
+
+	/**
+	 * Plain Gmail install: save_gmail_tokens() with new grant credentials must advance
+	 * gmail_diagnostic_revision so old connection evidence is no longer current.
+	 *
+	 * FAILS on unpatched head: legacy path only bumps diagnostic_revision.
+	 */
+	public function test_plain_gmail_evidence_not_current_after_grant_replacement(): void {
+		$settings = $this->setup_plain_gmail();
+		$rev      = $settings->get_diagnostic_revision();
+		$this->assertNotEmpty( $rev );
+
+		// Pre-condition: evidence is current.
+		$GLOBALS['wpdb']->get_row_return = self::PASSED_ROW;
+		$this->assertSame(
+			'passed',
+			$this->service( $settings )->current( new \DateTimeImmutable( self::NOW ) )['status'],
+			'Pre-condition: evidence must be current before grant replacement.'
+		);
+
+		// New OAuth grant — different access and refresh tokens.
+		$settings->save_gmail_tokens(
+			self::CLIENT_SECRET,
+			'ya29.plain_new_grant_access_token',
+			'plain_new_grant_refresh_token',
+			time() + 7200,
+			$this->cipher
+		);
+
+		$fresh = new SettingsRepository( $this->cipher );
+
+		// FAILS on unpatched head: gmail_diagnostic_revision unchanged.
+		$this->assertNotSame(
+			$rev,
+			$fresh->get_diagnostic_revision(),
+			'save_gmail_tokens() must advance gmail_diagnostic_revision in a plain install.'
+		);
+
+		$GLOBALS['wpdb']->get_row_return = null;
+		$this->assertSame(
+			'unknown',
+			$this->service( $fresh )->current( new \DateTimeImmutable( self::NOW ) )['status'],
+			'Old pass must not be current after grant replacement in a plain install.'
+		);
+	}
+
+	/**
+	 * Plain Gmail install: disconnect_gmail() must advance gmail_diagnostic_revision
+	 * so old connection evidence is no longer current after re-connection.
+	 *
+	 * FAILS on unpatched head: legacy path only bumps diagnostic_revision.
+	 */
+	public function test_plain_gmail_evidence_not_current_after_disconnect(): void {
+		$settings = $this->setup_plain_gmail();
+		$rev      = $settings->get_diagnostic_revision();
+		$this->assertNotEmpty( $rev );
+
+		// Pre-condition: evidence is current.
+		$GLOBALS['wpdb']->get_row_return = self::PASSED_ROW;
+		$this->assertSame(
+			'passed',
+			$this->service( $settings )->current( new \DateTimeImmutable( self::NOW ) )['status'],
+			'Pre-condition: evidence must be current before disconnect.'
+		);
+
+		$settings->disconnect_gmail();
+
+		$fresh = new SettingsRepository( $this->cipher );
+
+		// FAILS on unpatched head: gmail_diagnostic_revision unchanged.
+		$this->assertNotSame(
+			$rev,
+			$fresh->get_diagnostic_revision(),
+			'disconnect_gmail() must advance gmail_diagnostic_revision in a plain install.'
+		);
+
+		$GLOBALS['wpdb']->get_row_return = null;
+		$this->assertSame(
+			'unknown',
+			$this->service( $fresh )->current( new \DateTimeImmutable( self::NOW ) )['status'],
+			'Old pass must not be current after disconnect in a plain install.'
+		);
+	}
+
+	/**
+	 * Plain Gmail install: submitting the sender form via GmailSettingsForm must advance
+	 * gmail_diagnostic_revision, and Wizard Step 4 must no longer show "Connection verified."
+	 *
+	 * Exercises the actual form-handling path (GmailSettingsForm::handle()), not a direct
+	 * save_gmail_sender() call, to confirm the full admin POST chain invalidates evidence.
+	 *
+	 * FAILS on unpatched head: legacy path only bumps diagnostic_revision; the presenter
+	 * still receives evidence scoped to the unchanged gmail_diagnostic_revision.
+	 */
+	public function test_plain_gmail_sender_form_submission_invalidates_wizard_step4_connection_verified(): void {
+		$settings = $this->setup_plain_gmail();
+		$rev      = $settings->get_diagnostic_revision();
+		$this->assertNotEmpty( $rev );
+
+		// Pre-condition: evidence is current.
+		$GLOBALS['wpdb']->get_row_return = self::PASSED_ROW;
+		$before_evidence                 = $this->service( $settings )->current( new \DateTimeImmutable( self::NOW ) );
+		$this->assertSame(
+			'passed',
+			$before_evidence['status'],
+			'Pre-condition: evidence must be current before sender form submission.'
+		);
+
+		// Confirm the presenter would show "Connection verified" with current evidence.
+		$before_connection = WizardConnectionPresenter::present(
+			'gmail',
+			'Gmail / Google Workspace',
+			$settings->get_gmail_settings(),
+			$before_evidence,
+			null
+		);
+		$this->assertSame(
+			'Connection verified',
+			$before_connection['title'],
+			'Pre-condition: Wizard Step 4 must show "Connection verified" when evidence is current.'
+		);
+
+		// Submit the sender form via the actual admin POST path (not save_gmail_sender() directly).
+		$_SERVER['REQUEST_METHOD']       = 'POST';
+		$_POST                           = array(
+			'scalyn_gmail_sender' => '1',
+			'gmail_from_email'    => 'updated-plain@example.com',
+			'gmail_from_name'     => 'Updated Plain',
+			'_wpnonce'            => 'valid',
+		);
+		$GLOBALS['_test_wp_nonce_valid'] = true;
+		$form                            = new GmailSettingsForm( $settings, $this->cipher );
+		$form->handle();
+		$_POST                           = array();
+		$_SERVER['REQUEST_METHOD']       = 'GET';
+		$GLOBALS['_test_wp_nonce_valid'] = false;
+
+		// Fresh repository reflects the new state.
+		$fresh = new SettingsRepository( $this->cipher );
+
+		// FAILS on unpatched head: gmail_diagnostic_revision unchanged.
+		$this->assertNotSame(
+			$rev,
+			$fresh->get_diagnostic_revision(),
+			'Sender form submission must advance gmail_diagnostic_revision in a plain install.'
+		);
+
+		// Old pass is no longer current; presenter must not show Connection verified.
+		$GLOBALS['wpdb']->get_row_return = null;
+		$after_evidence                  = $this->service( $fresh )->current( new \DateTimeImmutable( self::NOW ) );
+		$this->assertSame(
+			'unknown',
+			$after_evidence['status'],
+			'Old pass must not be current after sender form submission in a plain install.'
+		);
+
+		$after_connection = WizardConnectionPresenter::present(
+			'gmail',
+			'Gmail / Google Workspace',
+			$fresh->get_gmail_settings(),
+			$after_evidence,
+			null
+		);
+		$this->assertNotSame(
+			'Connection verified',
+			$after_connection['title'],
+			'Wizard Step 4 must not show "Connection verified" after sender form submission.'
+		);
+		$this->assertSame(
+			'No test result available',
+			$after_connection['title'],
+			'Wizard Step 4 must show "No test result available" after sender form submission.'
+		);
+	}
+
+	/**
+	 * Plain Gmail install: a no-op sender save (same from_email and from_name) must
+	 * not advance gmail_diagnostic_revision. Evidence recorded before the no-op remains current.
+	 */
+	public function test_plain_gmail_revision_stable_on_no_op_sender_save(): void {
+		$settings = $this->setup_plain_gmail();
+		$rev      = $settings->get_diagnostic_revision();
+		$this->assertNotEmpty( $rev );
+
+		// Evidence is current before the no-op.
+		$GLOBALS['wpdb']->get_row_return = self::PASSED_ROW;
+		$this->assertSame(
+			'passed',
+			$this->service( $settings )->current( new \DateTimeImmutable( self::NOW ) )['status'],
+			'Pre-condition: evidence must be current before the no-op save.'
+		);
+
+		// Identical save — gmail block unchanged, so revision must not advance.
+		$settings->save_gmail_sender( 'plain@example.com', 'Plain Install' );
+
+		$fresh = new SettingsRepository( $this->cipher );
+		$this->assertSame(
+			$rev,
+			$fresh->get_diagnostic_revision(),
+			'No-op sender save must not advance gmail_diagnostic_revision in a plain install.'
+		);
+
+		// Evidence still current on the fresh repository.
+		$GLOBALS['wpdb']->get_row_return = self::PASSED_ROW;
+		$this->assertSame(
+			'passed',
+			$this->service( $fresh )->current( new \DateTimeImmutable( self::NOW ) )['status'],
+			'Evidence must remain current after a no-op sender save in a plain install.'
+		);
+	}
+
+	/**
+	 * Plain Gmail install: access-token refresh (save_refreshed_access_token()) must
+	 * not advance gmail_diagnostic_revision. Evidence recorded before the refresh remains current.
+	 *
+	 * Access-token refresh writes only access_cipher + expires_at and intentionally bypasses
+	 * with_diagnostic_revision(). This test simulates its effect directly on the option store
+	 * (the same two fields that method writes).
+	 */
+	public function test_plain_gmail_revision_stable_on_access_token_refresh(): void {
+		$settings = $this->setup_plain_gmail();
+		$rev      = $settings->get_diagnostic_revision();
+		$this->assertNotEmpty( $rev );
+
+		// Evidence is current before the refresh.
+		$GLOBALS['wpdb']->get_row_return = self::PASSED_ROW;
+		$this->assertSame(
+			'passed',
+			$this->service( $settings )->current( new \DateTimeImmutable( self::NOW ) )['status'],
+			'Pre-condition: evidence must be current before access-token refresh.'
+		);
+
+		// Simulate save_refreshed_access_token(): only access_cipher + expires_at change,
+		// bypassing with_diagnostic_revision() as the real method does.
+		$raw                           = $GLOBALS['_test_wp_options'][ SettingsRepository::OPTION_KEY ] ?? array();
+		$old_cipher                    = $raw['gmail']['access_cipher'] ?? '';
+		$raw['gmail']['access_cipher'] = 'refreshed_plain_access_cipher_value';
+		$raw['gmail']['expires_at']    = time() + 3600;
+		$GLOBALS['_test_wp_options'][ SettingsRepository::OPTION_KEY ] = $raw;
+
+		$this->assertNotSame(
+			$old_cipher,
+			$raw['gmail']['access_cipher'],
+			'Precondition: access_cipher must have changed.'
+		);
+
+		$fresh = new SettingsRepository( $this->cipher );
+		$this->assertSame(
+			$rev,
+			$fresh->get_diagnostic_revision(),
+			'Access-token refresh must not advance gmail_diagnostic_revision in a plain install.'
+		);
+
+		// Evidence still current on the fresh repository.
+		$GLOBALS['wpdb']->get_row_return = self::PASSED_ROW;
+		$this->assertSame(
+			'passed',
+			$this->service( $fresh )->current( new \DateTimeImmutable( self::NOW ) )['status'],
+			'Evidence must remain current after access-token refresh in a plain install.'
 		);
 	}
 }

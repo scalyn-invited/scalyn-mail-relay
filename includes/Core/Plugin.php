@@ -297,11 +297,23 @@ final class Plugin {
 		$this->container->get( RetentionService::class )->register();
 		$this->container->get( DiagnosticSchedule::class )->register();
 		$this->container->get( \Scalyn\MailRelay\Alerts\AlertService::class )->register();
+		$container = $this->container;
 		add_action( 'admin_init', array( \Scalyn\MailRelay\Database\Migrator::class, 'maybe_upgrade' ) );
+		add_action(
+			'admin_init',
+			static function () use ( $container ): void {
+				try {
+					$container->get( SettingsRepository::class )->ensure_diagnostic_revision();
+				} catch ( \Throwable $error ) {
+					// Upgrade repair failures must not block admin initialization.
+					unset( $error );
+				}
+			}
+		);
 
 		// Register REST endpoints.
 		add_action( 'rest_api_init', array( $this->container->get( DiagnosticsRunEndpoint::class ), 'register' ) );
-		$container = $this->container;
+
 		add_action( 'rest_api_init', static fn() => $container->get( PostmarkWebhookEndpoint::class )->register() );
 		foreach ( array( 'smtp2go', 'brevo' ) as $provider ) {
 			add_action( 'rest_api_init', static fn() => $container->get( \Scalyn\MailRelay\Rest\ApiWebhookEndpoint::class . ':' . $provider )->register() );
