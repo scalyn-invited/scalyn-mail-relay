@@ -110,7 +110,11 @@ final class NamedConfigurations {
 			throw new \InvalidArgumentException( 'Archived configurations cannot be selected.' );
 		}
 		$old_revision = $data['diagnostic_revision'] ?? '';
-		if ( '' !== $old_revision ) {
+		$old_provider = (string) ( $data['provider']['active'] ?? '' );
+		// Only snapshot outgoing progress when the outgoing provider owns a named-
+		// configuration slot. Gmail (and future out-of-catalogue providers) have no
+		// slot; their progress must not contaminate SMTP or other named revisions.
+		if ( '' !== $old_revision && in_array( $old_provider, self::PROVIDERS, true ) ) {
 			$data['configurations']['progress'][ $old_revision ] = $data['provider'];
 		}
 		$snapshot = $data['configurations']['revisions'][ $item['revision'] ];
@@ -144,6 +148,25 @@ final class NamedConfigurations {
 	public static function synchronize( #[\SensitiveParameter] array $before, #[\SensitiveParameter] array $next, CredentialCipher $cipher ): array {
 		$provider = $next['provider']['active'] ?? '';
 		if ( ( $before['provider']['active'] ?? '' ) !== $provider ) {
+			// Providers not covered by NamedConfigurations (e.g. Gmail) have no stored
+			// configurations and can be switched to freely from a named-config context.
+			// Clear the active slot so get_active_configuration_id() returns '' while Gmail
+			// is active; the slot is restored when the user selects a named configuration.
+			if ( ! in_array( $provider, self::PROVIDERS, true ) ) {
+				// Snapshot the outgoing named-configuration's progress before leaving,
+				// so that it can be restored when the user selects it again later.
+				// Only snapshot when the outgoing provider owns the active slot.
+				$old_id       = $before['configurations']['active'] ?? '';
+				$old_revision = $before['diagnostic_revision'] ?? '';
+				if ( '' !== $old_id && '' !== $old_revision ) {
+					$old_item_provider = $before['configurations']['items'][ $old_id ]['provider'] ?? '';
+					if ( in_array( $old_item_provider, self::PROVIDERS, true ) ) {
+						$next['configurations']['progress'][ $old_revision ] = $before['provider'];
+					}
+				}
+				$next['configurations']['active'] = '';
+				return $next;
+			}
 			foreach ( $before['configurations']['items'] as $id => $item ) {
 				if ( $provider === $item['provider'] && ! $item['archived'] ) {
 					return self::select( $next, $id );
@@ -153,6 +176,14 @@ final class NamedConfigurations {
 		}
 		$id = $before['configurations']['active'];
 		if ( '' === $id ) {
+			return $next;
+		}
+		// Guard: only synchronize the active configuration item when its provider
+		// matches the current active provider. Without this check, changing Gmail
+		// credentials while a named SMTP configuration is "active" in the catalogue
+		// would incorrectly bump the SMTP item's revision.
+		$item_provider = $before['configurations']['items'][ $id ]['provider'] ?? '';
+		if ( $item_provider !== $provider ) {
 			return $next;
 		}
 		if ( ( $before[ $provider ] ?? array() ) === ( $next[ $provider ] ?? array() ) && ( $before['advanced']['dkim_selector'] ?? '' ) === ( $next['advanced']['dkim_selector'] ?? '' ) ) {

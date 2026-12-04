@@ -145,6 +145,7 @@ $wizard_base_url = admin_url( 'admin.php?page=scalyn-mail-relay-wizard' );
 													'smtp2go' => __( 'Send through the SMTP2GO HTTPS API using an API key and an authorized sender.', 'scalyn-mail-relay' ),
 													'sendgrid' => __( 'Send through the SendGrid API using a Mail Send key and a verified sender.', 'scalyn-mail-relay' ),
 													'postmark' => __( 'Send transactional email through Postmark using a Live Server API token and a verified sender.', 'scalyn-mail-relay' ),
+													'gmail' => __( 'Send through the Gmail API using OAuth 2.0 — no SMTP password required. Supports Gmail and Google Workspace.', 'scalyn-mail-relay' ),
 													default => __( 'Use this registered mail provider for your site.', 'scalyn-mail-relay' ),
 												}
 											);
@@ -172,6 +173,10 @@ $wizard_base_url = admin_url( 'admin.php?page=scalyn-mail-relay-wizard' );
 				}
 				if ( \Scalyn\MailRelay\Agency\ManagedAccess::is_locked( 'smtp' === $active_provider_id ? 'smtp' : 'providers' ) ) {
 					echo '<p role="status">' . esc_html__( 'Provider configuration is managed by your administrator or agency manager.', 'scalyn-mail-relay' ) . '</p>';
+					break;
+				}
+				if ( 'gmail' === $active_provider_id ) {
+					$gmail_form->render( true );
 					break;
 				}
 				if ( 'brevo' === $active_provider_id ) {
