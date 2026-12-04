@@ -6,6 +6,17 @@
 
 ( function() {
 	'use strict';
+	document.addEventListener( 'click', function( event ) {
+		const toggle = event.target.closest( '.scalyn-smtp-reveal' );
+		if ( ! toggle ) {
+			return;
+		}
+		const input = document.getElementById( toggle.getAttribute( 'aria-controls' ) );
+		const show = input.type === 'password';
+		input.type = show ? 'text' : 'password';
+		toggle.setAttribute( 'aria-pressed', String( show ) );
+	} );
+
 
 	/**
 	 * Upper bound on how long a diagnostics request may stay pending before the
@@ -21,6 +32,70 @@
 	 */
 	function settings() {
 		return window.scalynMailRelaySettings || {};
+	}
+
+	/** Enhance wizard credential choices while keeping the native POST forms. */
+	function initApiWizard() {
+		document.querySelectorAll( '.scalyn-api-form' ).forEach( function( form ) {
+			const action = form.querySelector( '[data-api-key-action]' );
+			const replacement = form.querySelector( '[data-api-key-replacement]' );
+			const removal = form.querySelector( '[data-api-key-removal]' );
+			const key = form.elements.api_key;
+			const confirmation = form.elements.confirm_remove;
+			const wizard = form.closest( '.scalyn-wizard-body' ) || form.parentElement.parentElement;
+			const next = wizard.querySelector( '[data-api-continue]' );
+			const unsaved = form.querySelector( '[data-api-unsaved]' );
+			const updateAction = function() {
+				replacement.hidden = action.value !== 'replace';
+				key.disabled = replacement.hidden;
+				key.required = ! replacement.hidden;
+				removal.hidden = action.value !== 'remove';
+				confirmation.disabled = removal.hidden;
+				confirmation.required = ! removal.hidden;
+			};
+			const markUnsaved = function() {
+				if ( next ) {
+					next.setAttribute( 'aria-disabled', 'true' );
+					unsaved.hidden = false;
+				}
+			};
+			action.addEventListener( 'change', updateAction );
+			form.addEventListener( 'input', markUnsaved );
+			form.addEventListener( 'change', markUnsaved );
+			if ( next ) {
+				next.addEventListener( 'click', function( event ) {
+					if ( next.getAttribute( 'aria-disabled' ) === 'true' ) {
+						event.preventDefault();
+						unsaved.focus();
+					}
+				} );
+			}
+			form.addEventListener( 'submit', function( event ) {
+				if ( form.getAttribute( 'aria-busy' ) === 'true' ) {
+					event.preventDefault();
+					return;
+				}
+				form.setAttribute( 'aria-busy', 'true' );
+				Array.from( form.elements ).forEach( function( control ) {
+					if ( control.matches( 'button[type="submit"]' ) ) {
+						control.disabled = true;
+						control.dataset.originalLabel = control.textContent;
+						control.textContent = control.dataset.savingLabel;
+					}
+				} );
+			} );
+			// Restore submit controls if the browser returns from a cached page.
+			window.addEventListener( 'pageshow', function() {
+				form.removeAttribute( 'aria-busy' );
+				Array.from( form.elements ).forEach( function( control ) {
+					if ( control.dataset.originalLabel ) {
+						control.disabled = false;
+						control.textContent = control.dataset.originalLabel;
+					}
+				} );
+			} );
+			updateAction();
+		} );
 	}
 
 	/**
@@ -126,6 +201,10 @@
 		if ( 'disabled' in button ) {
 			button.disabled = busy;
 		}
+		const healthPending = document.querySelector( '.scalyn-health-pending' );
+		if ( healthPending ) {
+			healthPending.hidden = ! busy;
+		}
 	}
 
 	/**
@@ -221,7 +300,8 @@
 				existing.parentNode.removeChild( existing );
 			}
 			const notice = createErrorNotice( settings().errorPrefix || 'Error running diagnostics:', message );
-			const container = document.querySelector( '.scalyn-diagnostics-section' )
+			const container = document.querySelector( '.scalyn-health-run' )
+				|| document.querySelector( '.scalyn-diagnostics-section' )
 				|| button.closest( '.scalyn-card' )
 				|| button;
 			if ( container && container.parentNode ) {
@@ -323,6 +403,50 @@
 		} );
 	}
 
+	function initConnectionTest() {
+		var emailForm = document.getElementById( 'scalyn-test-email-form' );
+		if ( emailForm ) {
+			var sendButton = emailForm.querySelector( 'button[type="submit"]' );
+			var sendLabel = sendButton.textContent;
+			var sending = document.querySelector( '.scalyn-test-email-pending' );
+			var result = document.querySelector( '.scalyn-test-email-result' );
+			emailForm.addEventListener( 'submit', function ( event ) {
+				if ( sendButton.disabled ) { event.preventDefault(); return; }
+				sendButton.disabled = true;
+				sendButton.textContent = sendButton.dataset.sendingLabel;
+				emailForm.setAttribute( 'aria-busy', 'true' );
+				sending.hidden = false;
+				result.hidden = true;
+			} );
+			window.addEventListener( 'pageshow', function () {
+				sendButton.disabled = false;
+				sendButton.textContent = sendLabel;
+				emailForm.removeAttribute( 'aria-busy' );
+				sending.hidden = true;
+				result.hidden = false;
+			} );
+		}
+		var form = document.getElementById( 'scalyn-connection-test' );
+		if ( ! form ) { return; }
+		var button = form.querySelector( 'button[type="submit"]' );
+		var label = button.querySelector( '[data-connection-button-label]' );
+		var original = label.textContent;
+		var pending = document.querySelector( '.scalyn-connection-pending' );
+		form.addEventListener( 'submit', function ( event ) {
+			if ( button.disabled ) { event.preventDefault(); return; }
+			button.disabled = true;
+			label.textContent = button.dataset.testingLabel;
+			form.setAttribute( 'aria-busy', 'true' );
+			pending.hidden = false;
+		} );
+		window.addEventListener( 'pageshow', function () {
+			button.disabled = false;
+			label.textContent = original;
+			form.removeAttribute( 'aria-busy' );
+			pending.hidden = true;
+		} );
+	}
+
 	function initAdmin() {
 		const reportScope = document.getElementById( 'report-provider-scope' );
 		const reportProvider = document.getElementById( 'report-provider' );
@@ -333,15 +457,6 @@
 			};
 			reportScope.addEventListener( 'change', updateReportProvider );
 			updateReportProvider();
-		}
-		const auditSize = document.getElementById( 'scalyn-audit-per-page' );
-		if ( auditSize && auditSize.form && typeof auditSize.form.requestSubmit === 'function' ) {
-			auditSize.addEventListener( 'change', function() {
-				const action = new URL( auditSize.form.action );
-				action.hash = 'scalyn-audit-records';
-				auditSize.form.action = action.toString();
-				auditSize.form.requestSubmit();
-			} );
 		}
 		const pageSize = document.getElementById( 'scalyn-filter-per-page' );
 		if ( pageSize && pageSize.form && typeof pageSize.form.requestSubmit === 'function' ) {
@@ -363,6 +478,8 @@
 			routingEnabled.addEventListener( 'change', updateRouting );
 			updateRouting();
 		}
+		initApiWizard();
+		initConnectionTest();
 		initDiagnosticsButton();
 		initTimelineDrawer();
 	}

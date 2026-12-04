@@ -121,8 +121,9 @@ final class GmailWizardIntegrationTest extends TestCase {
 	}
 
 	protected function tearDown(): void {
-		$_POST                     = array();
-		$_SERVER['REQUEST_METHOD'] = 'GET';
+		$_POST                       = array();
+		$_SERVER['REQUEST_METHOD']   = 'GET';
+		$GLOBALS['_test_wp_options'] = array();
 	}
 
 	// -------------------------------------------------------------------------

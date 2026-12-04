@@ -236,6 +236,7 @@ final class SettingsRepository {
 	public function get_smtp_settings(): array {
 		$config                 = array_replace( self::DEFAULTS['smtp'], $this->data['smtp'] ?? array() );
 		$config['has_password'] = isset( $config['credentials_cipher'] ) ? true === ( $config['has_password'] ?? false ) : '' !== $config['password'];
+		$config['has_username'] = isset( $config['credentials_cipher'] ) ? true === ( $config['has_username'] ?? false ) : '' !== $config['username'];
 		unset( $config['password'], $config['username'], $config['credentials_cipher'] );
 		return $config;
 	}

@@ -24,7 +24,7 @@ final readonly class AuditEvent {
 	public const AGENCY_FIELDS   = array( 'agency.managed', 'agency.smtp', 'agency.providers', 'agency.critical' );
 	public const BRANDING_FIELDS = array( 'branding.name', 'branding.logo_id', 'branding.menu_icon_id', 'branding.primary', 'branding.secondary', 'branding.support_email', 'branding.support_url', 'branding.docs_url' );
 
-	private const OUTCOMES = array(
+	public const OUTCOMES = array(
 		'ai_settings'              => array( 'saved', 'models_refreshed' ),
 		'ai_diagnostics'           => array( 'confirmed' ),
 		'ai_mcp'                   => array( 'read' ),
