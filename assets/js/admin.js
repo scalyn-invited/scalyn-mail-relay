@@ -363,6 +363,34 @@
 			routingEnabled.addEventListener( 'change', updateRouting );
 			updateRouting();
 		}
+		const reportPresets = document.querySelector( '.scalyn-report-presets' );
+		if ( reportPresets ) {
+			const reportStart = document.getElementById( 'report-start' );
+			const reportEnd = document.getElementById( 'report-end' );
+			const buttons = reportPresets.querySelectorAll( '[data-report-preset]' );
+			const selectPreset = function( id ) {
+				buttons.forEach( function( button ) {
+					button.setAttribute( 'aria-pressed', String( button.dataset.reportPreset === id ) );
+				} );
+			};
+			buttons.forEach( function( button ) {
+				button.addEventListener( 'click', function() {
+					selectPreset( button.dataset.reportPreset );
+					if ( button.dataset.reportPreset === 'custom' ) {
+						reportStart.focus();
+						return;
+					}
+					reportStart.value = button.dataset.start;
+					reportEnd.value = button.dataset.end;
+				} );
+			} );
+			[ reportStart, reportEnd ].forEach( function( input ) {
+				input.addEventListener( 'input', function() {
+					selectPreset( 'custom' );
+				} );
+			} );
+			reportPresets.hidden = false;
+		}
 		initDiagnosticsButton();
 		initTimelineDrawer();
 	}
