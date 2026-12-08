@@ -589,27 +589,25 @@ final class GmailConnectionEvidenceScopeTest extends TestCase {
 		// Reload from the modified store.
 		$settings = new SettingsRepository( $this->cipher );
 
-		// Before initialization: get_diagnostic_revision() falls back to the inherited
-		// SMTP revision. ConnectionVerification finds evidence recorded there.
+		// Before initialization: P2 Fix 2 makes get_diagnostic_revision() return '' (fail-closed)
+		// when Gmail is active and gmail_diagnostic_revision is absent. ConnectionVerification
+		// returns unknown — the empty revision does not match any evidence.
 		$inherited_rev = $settings->get_diagnostic_revision();
 		$this->assertSame(
-			$ctx['smtp_revision'],
+			'',
 			$inherited_rev,
-			'Before initialization, Gmail must fall back to the inherited SMTP revision.'
+			'Before initialization, Gmail must return empty revision (fail-closed, not inherited SMTP revision).'
 		);
 
 		$GLOBALS['wpdb']->get_row_return = self::PASSED_ROW;
 		$before_result                   = $this->service( $settings )
 			->current( new \DateTimeImmutable( self::NOW ) );
 		$this->assertSame(
-			'passed',
+			'unknown',
 			$before_result['status'],
-			'Old evidence under the inherited revision must be found before initialization.'
+			'Before initialization, evidence must be unknown — empty revision matches no DB row.'
 		);
-
-		// Confirm it queried the inherited SMTP revision.
-		$call_before = end( $GLOBALS['wpdb']->prepare_calls );
-		$this->assertSame( $inherited_rev, $call_before['args'][1] ?? '' );
+		// No DB query is made when the revision is empty (UUID validation rejects it).
 
 		// Initialization — happens at plugin startup via DiagnosticRunService.
 		$settings->ensure_diagnostic_revision();
@@ -741,22 +739,22 @@ final class GmailConnectionEvidenceScopeTest extends TestCase {
 			$settings->get_active_configuration_id(),
 			'Pre-condition: configurations.active must still be the SMTP item ID (stale pointer).'
 		);
+		// P2 Fix 2: fail-closed — Gmail active without gmail_diagnostic_revision returns '' not smtp_revision.
 		$inherited_rev = $settings->get_diagnostic_revision();
 		$this->assertSame(
-			$smtp_revision,
+			'',
 			$inherited_rev,
-			'Pre-condition: get_diagnostic_revision() must fall back to the SMTP revision before initialization.'
+			'Pre-condition: get_diagnostic_revision() must return empty (fail-closed) before initialization.'
 		);
 
-		// Before initialization: ConnectionVerification finds old evidence recorded under
-		// the inherited SMTP revision.
+		// Before initialization: empty revision → unknown (no DB query made).
 		$GLOBALS['wpdb']->get_row_return = self::PASSED_ROW;
 		$before_result                   = $this->service( $settings )
 			->current( new \DateTimeImmutable( self::NOW ) );
 		$this->assertSame(
-			'passed',
+			'unknown',
 			$before_result['status'],
-			'Pre-condition: old Gmail evidence under inherited revision must be current before initialization.'
+			'Pre-condition: evidence must be unknown before initialization — empty revision matches nothing.'
 		);
 
 		// Step 4 — Run the normal initialization path (called by DiagnosticRunService at startup).

@@ -114,7 +114,7 @@ final class NamedConfigurations {
 		// Only snapshot outgoing progress when the outgoing provider owns a named-
 		// configuration slot. Gmail (and future out-of-catalogue providers) have no
 		// slot; their progress must not contaminate SMTP or other named revisions.
-		if ( '' !== $old_revision && in_array( $old_provider, self::PROVIDERS, true ) ) {
+		if ( '' !== $old_revision && $old_revision !== $item['revision'] && in_array( $old_provider, self::PROVIDERS, true ) ) {
 			$data['configurations']['progress'][ $old_revision ] = $data['provider'];
 		}
 		$snapshot = $data['configurations']['revisions'][ $item['revision'] ];

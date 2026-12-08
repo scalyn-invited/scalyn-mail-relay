@@ -1105,10 +1105,7 @@ final class SettingsRepository {
 	 */
 	public function get_diagnostic_revision(): string {
 		if ( 'gmail' === $this->get_active_provider_id() ) {
-			$rev = (string) ( $this->data['gmail_diagnostic_revision'] ?? '' );
-			if ( '' !== $rev ) {
-				return $rev;
-			}
+			return (string) ( $this->data['gmail_diagnostic_revision'] ?? '' );
 		}
 		return (string) ( $this->data['diagnostic_revision'] ?? '' );
 	}

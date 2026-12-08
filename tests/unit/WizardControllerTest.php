@@ -532,6 +532,186 @@ final class WizardControllerTest extends TestCase {
 	}
 
 	// -------------------------------------------------------------------------
+	// Step 2 — P2 Finding 1: SMTP progress preserved after Gmail round trip
+	// -------------------------------------------------------------------------
+
+	/**
+	 * SMTP verified+accepted state is restored when Step 2 selects SMTP after a
+	 * Gmail round trip with no Gmail-only wizard progress.
+	 *
+	 * FAILS on unpatched head: NamedConfigurations::select() overwrites the saved
+	 * SMTP progress snapshot with the reset state from the Gmail→SMTP transition.
+	 */
+	public function test_step2_smtp_progress_preserved_after_gmail_round_trip_verified_accepted(): void {
+		$GLOBALS['_test_current_user_can'][ Capabilities::MANAGE_SETTINGS ] = true;
+
+		$settings = new SettingsRepository( $this->cipher );
+		$settings->save(
+			array(
+				'provider' => array( 'active' => 'smtp' ),
+				'smtp'     => array(
+					'host'       => 'smtp.example.com',
+					'port'       => 587,
+					'encryption' => 'tls',
+					'from_email' => 'smtp@example.com',
+					'from_name'  => 'P2 SMTP',
+				),
+			)
+		);
+		$settings->configure( 'import' );
+
+		$smtp_id  = null;
+		$smtp_rev = null;
+		foreach ( $settings->get_configurations() as $item ) {
+			if ( 'smtp' === $item['provider'] ) {
+				$smtp_id  = $item['id'];
+				$smtp_rev = $item['revision'];
+				break;
+			}
+		}
+		$this->assertNotNull( $smtp_id, 'Pre-condition: SMTP named configuration must be created.' );
+
+		$settings->mark_provider_verified();
+		$settings->mark_test_email_accepted();
+
+		// Switch to Gmail (simulating a provider change without full OAuth).
+		$settings->save( array( 'provider' => array( 'active' => 'gmail' ) ) );
+
+		// Re-select SMTP via the Step 2 handler (exactly one matching named config).
+		$this->post_step( 2, array( 'provider_id' => 'smtp' ) );
+		$this->run_handle();
+
+		$this->assertStringContainsString( 'step=3', (string) $this->get_redirect() );
+
+		$fresh = new SettingsRepository( $this->cipher );
+		$this->assertSame( 'smtp', $fresh->get_active_provider_id() );
+		$this->assertSame( $smtp_id, $fresh->get_active_configuration_id(), 'SMTP configuration slot must be re-selected.' );
+		$this->assertSame( $smtp_rev, $fresh->get_diagnostic_revision(), 'SMTP evidence revision must be unchanged.' );
+		$this->assertTrue( $fresh->is_provider_verified(), 'FAILS on unpatched head: SMTP verified flag must be preserved after Gmail round trip.' );
+		$this->assertTrue( $fresh->has_accepted_test_email(), 'FAILS on unpatched head: SMTP test-email acceptance must be preserved after Gmail round trip.' );
+		$this->assertSame( 'smtp.example.com', $fresh->get_smtp_settings()['host'], 'SMTP host must survive the round trip.' );
+	}
+
+	/**
+	 * SMTP unverified state is preserved when Step 2 selects SMTP after a Gmail round trip.
+	 *
+	 * Guard: an unverified SMTP slot must not be falsely inflated by the round trip.
+	 */
+	public function test_step2_smtp_unverified_state_preserved_after_gmail_round_trip(): void {
+		$GLOBALS['_test_current_user_can'][ Capabilities::MANAGE_SETTINGS ] = true;
+
+		$settings = new SettingsRepository( $this->cipher );
+		$settings->save(
+			array(
+				'provider' => array( 'active' => 'smtp' ),
+				'smtp'     => array(
+					'host'       => 'smtp.example.com',
+					'port'       => 587,
+					'encryption' => 'tls',
+					'from_email' => 'smtp@example.com',
+					'from_name'  => 'P2 SMTP',
+				),
+			)
+		);
+		$settings->configure( 'import' );
+
+		// Do NOT mark verified — SMTP was never validated.
+		$settings->save( array( 'provider' => array( 'active' => 'gmail' ) ) );
+
+		$this->post_step( 2, array( 'provider_id' => 'smtp' ) );
+		$this->run_handle();
+
+		$this->assertStringContainsString( 'step=3', (string) $this->get_redirect() );
+
+		$fresh = new SettingsRepository( $this->cipher );
+		$this->assertSame( 'smtp', $fresh->get_active_provider_id() );
+		$this->assertFalse( $fresh->is_provider_verified(), 'Guard: unverified SMTP must remain unverified after Gmail round trip.' );
+		$this->assertFalse( $fresh->has_accepted_test_email(), 'Guard: unaccepted test email must remain unaccepted after Gmail round trip.' );
+	}
+
+	/**
+	 * SMTP verified+accepted state is not contaminated by Gmail wizard progress when
+	 * Step 2 selects SMTP after a Gmail round trip where Gmail was verified.
+	 *
+	 * FAILS on unpatched head: buggy snapshot from the Gmail→SMTP transition overwrites
+	 * the saved SMTP progress with the reset unverified state.
+	 */
+	public function test_step2_smtp_progress_not_contaminated_by_gmail_verification(): void {
+		$GLOBALS['_test_current_user_can'][ Capabilities::MANAGE_SETTINGS ] = true;
+
+		$settings = new SettingsRepository( $this->cipher );
+		$settings->save(
+			array(
+				'provider' => array( 'active' => 'smtp' ),
+				'smtp'     => array(
+					'host'       => 'smtp.example.com',
+					'port'       => 587,
+					'encryption' => 'tls',
+					'from_email' => 'smtp@example.com',
+					'from_name'  => 'P2 SMTP',
+				),
+			)
+		);
+		$settings->configure( 'import' );
+		$settings->mark_provider_verified();
+		$settings->mark_test_email_accepted();
+
+		// Switch to Gmail and earn Gmail-only wizard progress.
+		$settings->save( array( 'provider' => array( 'active' => 'gmail' ) ) );
+		$settings->mark_provider_verified(); // Gmail-only: marks Gmail verified.
+
+		// Re-select SMTP via Step 2.
+		$this->post_step( 2, array( 'provider_id' => 'smtp' ) );
+		$this->run_handle();
+
+		$this->assertStringContainsString( 'step=3', (string) $this->get_redirect() );
+
+		$fresh = new SettingsRepository( $this->cipher );
+		$this->assertSame( 'smtp', $fresh->get_active_provider_id() );
+		$this->assertTrue( $fresh->is_provider_verified(), 'FAILS on unpatched head: prior SMTP verified flag must survive Gmail verification.' );
+		$this->assertTrue( $fresh->has_accepted_test_email(), 'FAILS on unpatched head: prior SMTP acceptance must survive Gmail verification.' );
+	}
+
+	/**
+	 * Unverified SMTP slot is not inflated by Gmail verification when Step 2 selects
+	 * SMTP after a Gmail round trip where Gmail was verified.
+	 *
+	 * Guard: Gmail-only progress must not raise SMTP from unverified to verified.
+	 */
+	public function test_step2_smtp_unverified_not_inflated_by_gmail_verification(): void {
+		$GLOBALS['_test_current_user_can'][ Capabilities::MANAGE_SETTINGS ] = true;
+
+		$settings = new SettingsRepository( $this->cipher );
+		$settings->save(
+			array(
+				'provider' => array( 'active' => 'smtp' ),
+				'smtp'     => array(
+					'host'       => 'smtp.example.com',
+					'port'       => 587,
+					'encryption' => 'tls',
+					'from_email' => 'smtp@example.com',
+					'from_name'  => 'P2 SMTP',
+				),
+			)
+		);
+		$settings->configure( 'import' );
+		// Do NOT mark verified.
+
+		$settings->save( array( 'provider' => array( 'active' => 'gmail' ) ) );
+		$settings->mark_provider_verified(); // Gmail-only.
+
+		$this->post_step( 2, array( 'provider_id' => 'smtp' ) );
+		$this->run_handle();
+
+		$this->assertStringContainsString( 'step=3', (string) $this->get_redirect() );
+
+		$fresh = new SettingsRepository( $this->cipher );
+		$this->assertSame( 'smtp', $fresh->get_active_provider_id() );
+		$this->assertFalse( $fresh->is_provider_verified(), 'Guard: Gmail verification must not inflate unverified SMTP.' );
+		$this->assertFalse( $fresh->has_accepted_test_email(), 'Guard: Gmail verification must not mark SMTP test email as accepted.' );
+	}
+
+	// -------------------------------------------------------------------------
 	// Step 3 — SMTP configuration
 	// -------------------------------------------------------------------------
 

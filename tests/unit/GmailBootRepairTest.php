@@ -171,7 +171,8 @@ final class GmailBootRepairTest extends TestCase {
 		$smtp_id  = $ctx['smtp_id'];
 		$smtp_rev = $ctx['smtp_revision'];
 
-		// Precondition: stale pointer is in place and evidence at the SMTP revision is current.
+		// Precondition: stale pointer is in place; with P2 Fix 2 the revision is '' (fail-closed)
+		// and evidence is unknown — old inherited SMTP evidence cannot masquerade as Gmail evidence.
 		$before_settings = new SettingsRepository( $this->cipher );
 		$this->assertSame(
 			$smtp_id,
@@ -179,17 +180,17 @@ final class GmailBootRepairTest extends TestCase {
 			'Pre-condition: configurations.active must still be the SMTP item ID (stale pointer).'
 		);
 		$this->assertSame(
-			$smtp_rev,
+			'',
 			$before_settings->get_diagnostic_revision(),
-			'Pre-condition: get_diagnostic_revision() must fall back to the SMTP revision.'
+			'Pre-condition: get_diagnostic_revision() must return empty (fail-closed) before boot repair.'
 		);
 		$GLOBALS['wpdb']->get_row_return = self::PASSED_ROW;
 		$before_result                   = $this->service( $before_settings )
 			->current( new \DateTimeImmutable( self::NOW ) );
 		$this->assertSame(
-			'passed',
+			'unknown',
 			$before_result['status'],
-			'Pre-condition: stale Gmail evidence must be current before boot repair.'
+			'Pre-condition: evidence must be unknown before boot repair — empty revision matches nothing.'
 		);
 
 		// Boot the plugin (registers hooks including admin_init).
@@ -271,5 +272,167 @@ final class GmailBootRepairTest extends TestCase {
 			$rev_after_second_boot,
 			'Second admin_init must not advance the Gmail revision established by the first boot repair.'
 		);
+	}
+
+	// -------------------------------------------------------------------------
+	// P2 Finding 2: fail-closed on inherited Gmail evidence when repair fails
+	// -------------------------------------------------------------------------
+
+	/**
+	 * Before boot repair, an unrepaired legacy Gmail install must report unknown
+	 * evidence — the stale SMTP revision must not masquerade as Gmail evidence.
+	 *
+	 * FAILS on unpatched head: get_diagnostic_revision() falls back to the inherited
+	 * SMTP revision, allowing stale evidence recorded there to appear current.
+	 */
+	public function test_unrepaired_legacy_gmail_reports_unknown_before_repair(): void {
+		$ctx      = $this->seed_stale_upgrade_state();
+		$smtp_id  = $ctx['smtp_id'];
+		$smtp_rev = $ctx['smtp_revision'];
+
+		$settings = new SettingsRepository( $this->cipher );
+
+		// FAILS on unpatched head: returns smtp_rev (fallback) instead of ''.
+		$this->assertSame(
+			'',
+			$settings->get_diagnostic_revision(),
+			'FAILS on unpatched head: unrepaired Gmail must return empty revision (fail-closed).'
+		);
+
+		// FAILS on unpatched head: find(smtp_rev, gmail) finds the PASSED_ROW → 'passed'.
+		$GLOBALS['wpdb']->get_row_return = self::PASSED_ROW;
+		$result = $this->service( $settings )->current( new \DateTimeImmutable( self::NOW ) );
+		$this->assertSame(
+			'unknown',
+			$result['status'],
+			'FAILS on unpatched head: unrepaired Gmail must report unknown — empty revision matches no evidence.'
+		);
+
+		// SMTP item must still exist.
+		$smtp_item = null;
+		foreach ( $settings->get_configurations() as $item ) {
+			if ( $item['id'] === $smtp_id ) {
+				$smtp_item = $item;
+				break;
+			}
+		}
+		$this->assertNotNull( $smtp_item, 'SMTP named configuration must still exist.' );
+		$this->assertSame( $smtp_rev, $smtp_item['revision'], 'SMTP item revision must be unchanged.' );
+	}
+
+	/**
+	 * When update_option() returns false for the settings key during admin_init,
+	 * boot repair fails but admin initialization remains nonfatal and evidence stays unknown.
+	 *
+	 * FAILS on unpatched head: get_diagnostic_revision() falls back to smtp_rev → current() = 'passed'.
+	 */
+	public function test_admin_init_update_option_failure_keeps_evidence_unknown(): void {
+		$this->seed_stale_upgrade_state();
+
+		// Make update_option() fail for the settings key.
+		$GLOBALS['_test_wp_option_write_failures'][ \Scalyn\MailRelay\Core\SettingsRepository::OPTION_KEY ] = true;
+
+		// Boot + admin_init. The nonfatal try/catch must swallow the RuntimeException.
+		Plugin::instance()->boot();
+		do_action( 'admin_init' );
+
+		// Clear the write failure before reading so fresh settings can be constructed.
+		unset( $GLOBALS['_test_wp_option_write_failures'][ \Scalyn\MailRelay\Core\SettingsRepository::OPTION_KEY ] );
+
+		$settings = new SettingsRepository( $this->cipher );
+
+		// FAILS on unpatched head: fallback returns smtp_rev.
+		$this->assertSame(
+			'',
+			$settings->get_diagnostic_revision(),
+			'FAILS on unpatched head: failed repair must leave revision empty (fail-closed).'
+		);
+
+		$GLOBALS['wpdb']->get_row_return = self::PASSED_ROW;
+		$result = $this->service( $settings )->current( new \DateTimeImmutable( self::NOW ) );
+		$this->assertSame(
+			'unknown',
+			$result['status'],
+			'FAILS on unpatched head: failed repair must keep evidence unknown.'
+		);
+	}
+
+	/**
+	 * When a write lock is already set during admin_init, boot repair fails but
+	 * admin initialization remains nonfatal and evidence stays unknown.
+	 *
+	 * FAILS on unpatched head: get_diagnostic_revision() falls back to smtp_rev → current() = 'passed'.
+	 */
+	public function test_admin_init_settings_lock_keeps_evidence_unknown(): void {
+		$this->seed_stale_upgrade_state();
+
+		// Pre-set the write lock so persist() throws immediately.
+		$GLOBALS['_test_wp_options'][ \Scalyn\MailRelay\Core\SettingsRepository::OPTION_KEY . '_write_lock' ] = 'taken';
+
+		// Boot + admin_init. The nonfatal try/catch must swallow the RuntimeException.
+		Plugin::instance()->boot();
+		do_action( 'admin_init' );
+
+		// Remove the lock before asserting so a new SettingsRepository can be constructed.
+		unset( $GLOBALS['_test_wp_options'][ \Scalyn\MailRelay\Core\SettingsRepository::OPTION_KEY . '_write_lock' ] );
+
+		$settings = new SettingsRepository( $this->cipher );
+
+		// FAILS on unpatched head: fallback returns smtp_rev.
+		$this->assertSame(
+			'',
+			$settings->get_diagnostic_revision(),
+			'FAILS on unpatched head: locked repair must leave revision empty (fail-closed).'
+		);
+
+		$GLOBALS['wpdb']->get_row_return = self::PASSED_ROW;
+		$result = $this->service( $settings )->current( new \DateTimeImmutable( self::NOW ) );
+		$this->assertSame(
+			'unknown',
+			$result['status'],
+			'FAILS on unpatched head: locked repair must keep evidence unknown.'
+		);
+	}
+
+	/**
+	 * After a failed repair, a later successful admin_init establishes the Gmail
+	 * revision and subsequent initialization keeps it stable.
+	 */
+	public function test_repair_succeeds_on_next_admin_init_after_failure(): void {
+		$ctx      = $this->seed_stale_upgrade_state();
+		$smtp_id  = $ctx['smtp_id'];
+		$smtp_rev = $ctx['smtp_revision'];
+
+		// First admin_init: write failure makes repair nonfatal.
+		$GLOBALS['_test_wp_option_write_failures'][ \Scalyn\MailRelay\Core\SettingsRepository::OPTION_KEY ] = true;
+		Plugin::instance()->boot();
+		do_action( 'admin_init' );
+		unset( $GLOBALS['_test_wp_option_write_failures'][ \Scalyn\MailRelay\Core\SettingsRepository::OPTION_KEY ] );
+
+		// Second admin_init: write succeeds, repair completes.
+		do_action( 'admin_init' );
+
+		$settings  = new SettingsRepository( $this->cipher );
+		$gmail_rev = $settings->get_diagnostic_revision();
+
+		$this->assertNotEmpty( $gmail_rev, 'Repair must establish a Gmail revision on the second admin_init.' );
+		$this->assertNotSame( $smtp_rev, $gmail_rev, 'Gmail revision must be distinct from the SMTP revision.' );
+		$this->assertSame( '', $settings->get_active_configuration_id(), 'configurations.active must be cleared.' );
+
+		// Evidence is unknown — no row for the new revision.
+		$GLOBALS['wpdb']->get_row_return = null;
+		$result = $this->service( $settings )->current( new \DateTimeImmutable( self::NOW ) );
+		$this->assertSame( 'unknown', $result['status'], 'No evidence for the new revision yet.' );
+
+		// SMTP item is preserved.
+		$smtp_item = null;
+		foreach ( $settings->get_configurations() as $item ) {
+			if ( $item['id'] === $smtp_id ) {
+				$smtp_item = $item;
+				break;
+			}
+		}
+		$this->assertNotNull( $smtp_item, 'SMTP named configuration must still exist after repair.' );
+		$this->assertSame( $smtp_rev, $smtp_item['revision'], 'SMTP item revision must be unchanged by repair.' );
 	}
 }
