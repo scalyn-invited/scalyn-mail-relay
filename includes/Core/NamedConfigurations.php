@@ -105,29 +105,46 @@ final class NamedConfigurations {
 	 * @throws \InvalidArgumentException For missing/archived configurations.
 	 */
 	public static function select( #[\SensitiveParameter] array $data, string $id ): array {
-		$item = self::item( $data, $id );
+		$item          = self::item( $data, $id );
+		$old_active_id = $data['configurations']['active'] ?? '';
 		if ( $item['archived'] ) {
 			throw new \InvalidArgumentException( 'Archived configurations cannot be selected.' );
 		}
 		$old_revision = $data['diagnostic_revision'] ?? '';
-		$old_provider = (string) ( $data['provider']['active'] ?? '' );
-		// Only snapshot outgoing progress when the outgoing provider owns a named-
-		// configuration slot. Gmail (and future out-of-catalogue providers) have no
-		// slot; their progress must not contaminate SMTP or other named revisions.
-		if ( '' !== $old_revision && $old_revision !== $item['revision'] && in_array( $old_provider, self::PROVIDERS, true ) ) {
-			$data['configurations']['progress'][ $old_revision ] = $data['provider'];
+		// Snapshot outgoing progress only when the currently-active slot owns the
+		// outgoing diagnostic revision. Anchoring on the slot's own item provider
+		// (instead of $data['provider']['active']) prevents select() from
+		// overwriting a previously saved snapshot when synchronize() calls select()
+		// during a cross-provider transition where configurations.active has already
+		// been cleared (e.g. Gmail → Postmark: configurations.active = '' after the
+		// Gmail leg, so the guard short-circuits before touching any saved progress).
+		if ( '' !== $old_active_id && '' !== $old_revision && $old_revision !== $item['revision'] ) {
+			$old_item = $data['configurations']['items'][ $old_active_id ] ?? null;
+			if ( null !== $old_item
+				&& $old_item['revision'] === $old_revision
+				&& in_array( $old_item['provider'], self::PROVIDERS, true ) ) {
+				$data['configurations']['progress'][ $old_revision ] = $data['provider'];
+			}
 		}
 		$snapshot = $data['configurations']['revisions'][ $item['revision'] ];
 		if ( ! $snapshot['legacy'] ) {
 			$data[ $item['provider'] ] = $snapshot['config'];
 		}
+		// When re-selecting the already-active configuration ($id === active slot),
+		// preserve the current live provider progress. The stored snapshot may
+		// predate progress earned while the configuration was continuously active
+		// (e.g. verified between round-trips), and no new snapshot was taken because
+		// the outgoing and incoming revisions are the same.
+		$saved_progress                    = $id === $old_active_id
+			? $data['provider']
+			: ( $data['configurations']['progress'][ $item['revision'] ] ?? array() );
 		$data['provider']                  = array_merge(
 			array(
 				'verified'               => false,
 				'verified_at'            => null,
 				'test_email_accepted_at' => null,
 			),
-			$data['configurations']['progress'][ $item['revision'] ] ?? array(),
+			$saved_progress,
 			array( 'active' => $item['provider'] )
 		);
 		$data['advanced']['dkim_selector'] = $snapshot['selector'];

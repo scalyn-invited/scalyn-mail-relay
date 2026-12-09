@@ -292,4 +292,227 @@ final class NamedConfigurationsTest extends TestCase {
 		$this->expectException(RuntimeException::class);
 		ConfigurationGuard::check($old_snapshot);
 	}
+
+	// -------------------------------------------------------------------------
+	// P2-01 — Active configuration reselection clears earned progress
+	// -------------------------------------------------------------------------
+
+	/**
+	 * When an already-active configuration has earned verified+accepted progress
+	 * and was never round-tripped through another configuration (no prior snapshot),
+	 * re-selecting it via configure('select') must preserve that progress.
+	 *
+	 * FAILS on unpatched bcede6f: select() falls back to array() (no snapshot),
+	 * resetting verified and test_email_accepted_at to defaults.
+	 */
+	public function test_reselect_active_configuration_preserves_progress_when_no_prior_snapshot_exists(): void {
+		$settings = $this->legacy();
+		$settings->configure( 'import' );
+
+		$id       = $settings->get_active_configuration_id();
+		$revision = $settings->get_diagnostic_revision();
+
+		$this->assertNotEmpty( $id,       'Pre-condition: active configuration must exist after import.' );
+		$this->assertSame( 'smtp',         $settings->get_active_provider_id() );
+		$this->assertTrue( $settings->is_provider_verified(), 'Pre-condition: SMTP imported verified.' );
+
+		$settings->mark_test_email_accepted();
+		$this->assertTrue( $settings->has_accepted_test_email(), 'Pre-condition: test email accepted.' );
+
+		// Re-select the same configuration that is already active.
+		// This simulates the "Configure in wizard" button on the active card.
+		$this->assertTrue( $settings->configure( 'select', $id ) );
+
+		$fresh = new SettingsRepository( $this->cipher );
+		$this->assertSame( $id,       $fresh->get_active_configuration_id(),   'Identity must be unchanged.' );
+		$this->assertSame( $revision,  $fresh->get_diagnostic_revision(),       'Revision must be unchanged.' );
+		$this->assertSame( 'smtp',     $fresh->get_active_provider_id(),         'Provider must be unchanged.' );
+		$this->assertSame( 'smtp.example.test', $fresh->get_smtp_config()['host'], 'Transport settings must survive.' );
+		$this->assertTrue(
+			$fresh->is_provider_verified(),
+			'FAILS on unpatched bcede6f: verified flag must be preserved when re-selecting the active configuration with no prior snapshot.'
+		);
+		$this->assertTrue(
+			$fresh->has_accepted_test_email(),
+			'FAILS on unpatched bcede6f: accepted-test flag must be preserved when re-selecting the active configuration with no prior snapshot.'
+		);
+	}
+
+	/**
+	 * When an already-active configuration has earned additional progress after a
+	 * prior round-trip (a stale snapshot at the same revision exists in
+	 * configurations.progress), re-selecting must use the current live provider
+	 * state, not the potentially stale snapshot.
+	 *
+	 * FAILS on unpatched bcede6f: select() restores the stale snapshot at
+	 * progress[revision], which was saved while the config was unverified (before
+	 * verification was earned after the round-trip), so re-selecting drops the
+	 * earned progress back to unverified.
+	 *
+	 * Setup:
+	 *   - Start with an unverified SMTP config.
+	 *   - Round-trip through a second config → snapshot saved as {verified:false}.
+	 *   - Return to SMTP (restores unverified state from snapshot, as expected).
+	 *   - Earn verification while the config is continuously active.
+	 *   - Re-select the same active config.
+	 *   - Expected: live verified state must win over the now-stale snapshot.
+	 */
+	public function test_reselect_active_configuration_uses_live_state_not_stale_snapshot(): void {
+		// Use a fresh unverified SMTP config (not the legacy() verified fixture).
+		$settings = new SettingsRepository( $this->cipher );
+		$settings->save(
+			array(
+				'provider' => array( 'active' => 'smtp' ),
+				'smtp'     => array(
+					'host'       => 'smtp.example.test',
+					'port'       => 587,
+					'from_email' => 'sender@example.test',
+					'username'   => 'user',
+					'password'   => 'pass',
+				),
+			)
+		);
+		$settings->configure( 'import' );
+
+		$id       = $settings->get_active_configuration_id();
+		$revision = $settings->get_diagnostic_revision();
+		$this->assertFalse( $settings->is_provider_verified(), 'Pre-condition: SMTP starts unverified.' );
+
+		$second = $this->second( $settings );
+
+		// Round-trip: snapshot saved as {verified:false}, then restored as {verified:false}.
+		$settings->configure( 'select', $second );
+		$settings->configure( 'select', $id );
+		$this->assertFalse( $settings->is_provider_verified(), 'Pre-condition: still unverified after round-trip.' );
+
+		// Earn progress while the config is active — progress[$revision] snapshot is now stale.
+		$settings->mark_provider_verified();
+		$settings->mark_test_email_accepted();
+		$this->assertTrue( $settings->is_provider_verified(),   'Pre-condition: now verified.' );
+		$this->assertTrue( $settings->has_accepted_test_email(), 'Pre-condition: test email accepted.' );
+
+		// Re-select the active config: the stale snapshot (unverified) must NOT win.
+		$this->assertTrue( $settings->configure( 'select', $id ) );
+
+		$fresh = new SettingsRepository( $this->cipher );
+		$this->assertSame( $revision, $fresh->get_diagnostic_revision(), 'Revision must be unchanged.' );
+		$this->assertTrue(
+			$fresh->is_provider_verified(),
+			'FAILS on unpatched bcede6f: live verified state must win over the stale snapshot when re-selecting the active configuration.'
+		);
+		$this->assertTrue(
+			$fresh->has_accepted_test_email(),
+			'FAILS on unpatched bcede6f: live accepted-test state must win over the stale snapshot when re-selecting the active configuration.'
+		);
+		$this->assertSame( 'smtp.example.test', $fresh->get_smtp_config()['host'], 'Transport settings must survive.' );
+	}
+
+	// -------------------------------------------------------------------------
+	// P2-02 — Gmail transition through another named provider corrupts SMTP progress
+	// -------------------------------------------------------------------------
+
+	/**
+	 * Full SMTP → Gmail → Postmark → SMTP round-trip via save() must leave the
+	 * original SMTP progress intact.
+	 *
+	 * The bug is in the synchronize() → select() path: when save() activates
+	 * Postmark after a Gmail leg, $next['provider']['active'] is already 'postmark'
+	 * when select() runs, and $next['diagnostic_revision'] is still the SMTP
+	 * revision. The original guard fires because 'postmark' is in PROVIDERS, and
+	 * overwrites progress[smtp_rev] with the current (post-Gmail) state.
+	 *
+	 * This test must use save({provider:{active:'postmark'}}) for step 4 to route
+	 * through synchronize() — that is the only path that exposes the bug. Calling
+	 * configure('select', postmark_id) directly does not trigger synchronize() and
+	 * does not reproduce the finding.
+	 *
+	 * FAILS on unpatched bcede6f: select() receives $old_provider='postmark' (from
+	 * $next) and $old_revision=smtp_rev, fires the snapshot guard, and overwrites
+	 * progress[smtp_rev], corrupting the SMTP snapshot before it can be restored.
+	 */
+	public function test_gmail_to_postmark_via_save_does_not_corrupt_smtp_progress_snapshot(): void {
+		// Step 1 — SMTP named configuration, verified+accepted.
+		$settings = $this->legacy();
+		$settings->configure( 'import' );
+
+		$smtp_id  = $settings->get_active_configuration_id();
+		$smtp_rev = $settings->get_diagnostic_revision();
+
+		$this->assertSame( 'smtp', $settings->get_active_provider_id() );
+		$this->assertTrue( $settings->is_provider_verified(), 'Pre-condition: SMTP imported verified.' );
+		$settings->mark_test_email_accepted();
+		$this->assertTrue( $settings->has_accepted_test_email(), 'Pre-condition: SMTP test email accepted.' );
+
+		// Step 2 — Create a named Postmark configuration without selecting it.
+		$this->second( $settings, 'postmark' );
+		$this->assertSame( $smtp_id, $settings->get_active_configuration_id(), 'Pre-condition: SMTP must still be active after creating Postmark slot.' );
+
+		// Step 3 — Switch to Gmail via save() (snapshots SMTP progress at smtp_rev,
+		// clears configurations.active, leaves diagnostic_revision = smtp_rev).
+		$settings->save( array( 'provider' => array( 'active' => 'gmail' ) ) );
+		$this->assertSame( 'gmail', $settings->get_active_provider_id() );
+		$this->assertSame( '', $settings->get_active_configuration_id(), 'configurations.active must be cleared during Gmail transition.' );
+
+		// Step 4 — Activate Postmark through save(), which routes through
+		// synchronize() → select(). This is the path that exposes P2-02:
+		// select() sees $data['provider']['active'] = 'postmark' (already set by
+		// the save() payload merge) while configurations.active is still ''.
+		// FAILS on unpatched bcede6f: guard fires, overwrites progress[smtp_rev].
+		$this->assertTrue( $settings->save( array( 'provider' => array( 'active' => 'postmark' ) ) ) );
+		$this->assertSame( 'postmark', $settings->get_active_provider_id() );
+
+		// Step 5 — Return to the original SMTP configuration via configure('select').
+		$this->assertTrue( $settings->configure( 'select', $smtp_id ) );
+
+		$fresh = new SettingsRepository( $this->cipher );
+		$this->assertSame( $smtp_id,  $fresh->get_active_configuration_id(),   'SMTP slot identity must be restored.' );
+		$this->assertSame( $smtp_rev,  $fresh->get_diagnostic_revision(),       'SMTP evidence revision must be unchanged.' );
+		$this->assertSame( 'smtp',     $fresh->get_active_provider_id(),         'Active provider must be SMTP.' );
+		$this->assertSame( 'smtp.example.test', $fresh->get_smtp_config()['host'], 'SMTP transport settings must survive.' );
+		$this->assertTrue(
+			$fresh->is_provider_verified(),
+			'FAILS on unpatched bcede6f: original SMTP verified flag must survive SMTP → Gmail → Postmark → SMTP round-trip via save().'
+		);
+		$this->assertTrue(
+			$fresh->has_accepted_test_email(),
+			'FAILS on unpatched bcede6f: original SMTP accepted-test flag must survive SMTP → Gmail → Postmark → SMTP round-trip via save().'
+		);
+	}
+
+	/**
+	 * Guard: an unverified SMTP configuration must not be inflated by a Gmail
+	 * → Postmark → SMTP round-trip via save().
+	 */
+	public function test_gmail_to_postmark_via_save_does_not_inflate_unverified_smtp_progress(): void {
+		$settings = new SettingsRepository( $this->cipher );
+		$settings->save(
+			array(
+				'provider' => array( 'active' => 'smtp' ),
+				'smtp'     => array( 'host' => 'smtp.example.test', 'port' => 587, 'from_email' => 'sender@example.test', 'username' => 'u', 'password' => 'p' ),
+			)
+		);
+		$settings->configure( 'import' );
+		// Do NOT mark verified — SMTP was never validated.
+		$smtp_id = $settings->get_active_configuration_id();
+		$this->assertFalse( $settings->is_provider_verified(), 'Pre-condition: SMTP must start unverified.' );
+
+		$this->second( $settings, 'postmark' );
+
+		$settings->save( array( 'provider' => array( 'active' => 'gmail' ) ) );
+		$settings->mark_provider_verified(); // Gmail-only progress.
+
+		$settings->save( array( 'provider' => array( 'active' => 'postmark' ) ) );
+		$settings->configure( 'select', $smtp_id );
+
+		$fresh = new SettingsRepository( $this->cipher );
+		$this->assertSame( 'smtp', $fresh->get_active_provider_id() );
+		$this->assertFalse(
+			$fresh->is_provider_verified(),
+			'Guard: unverified SMTP must not be inflated by a Gmail → Postmark → SMTP round-trip.'
+		);
+		$this->assertFalse(
+			$fresh->has_accepted_test_email(),
+			'Guard: SMTP test-email must not be accepted by cross-provider transitions.'
+		);
+	}
 }
