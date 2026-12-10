@@ -136,10 +136,9 @@ final class NamedConfigurations {
 		// predate progress earned while the configuration was continuously active
 		// (e.g. verified between round-trips), and no new snapshot was taken because
 		// the outgoing and incoming revisions are the same.
-		// Three guards must all hold before using live data:
-		//   1. Same slot identity   — $id === $old_active_id
-		//   2. Same provider        — live provider matches item provider
-		//   3. Same revision        — diagnostic_revision matches item revision
+		// Three guards must all hold before using live data: (1) same slot identity
+		// ($id === $old_active_id), (2) same provider (live provider matches item
+		// provider), and (3) same revision (diagnostic_revision matches item revision).
 		// Guard 3 prevents attributing live progress earned at one diagnostic scope
 		// to a slot whose canonical revision differs (e.g. externally inconsistent
 		// data). Normal code paths always keep diagnostic_revision === item['revision']
