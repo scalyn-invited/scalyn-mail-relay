@@ -515,4 +515,150 @@ final class NamedConfigurationsTest extends TestCase {
 			'Guard: SMTP test-email must not be accepted by cross-provider transitions.'
 		);
 	}
+
+	// -------------------------------------------------------------------------
+	// P2-03 — Stale configurations.active pointer attributes Gmail progress to SMTP
+	// -------------------------------------------------------------------------
+
+	/**
+	 * When configurations.active was not cleared by old code during a Gmail
+	 * transition (pre-ff7530b behaviour), select(smtp_id) must not use the
+	 * re-select optimisation to attribute live Gmail progress to SMTP.
+	 *
+	 * The stale pointer makes $id === $old_active_id while the live provider is
+	 * Gmail. Without the ownership check, the re-select branch fires and merges
+	 * Gmail's verified+accepted state into SMTP's restored provider block.
+	 *
+	 * FAILS on unpatched 3eabdb6: re-select optimisation fires, SMTP inherits
+	 * Gmail's verified and test_email_accepted_at progress.
+	 */
+	public function test_stale_active_pointer_does_not_attribute_gmail_progress_to_smtp_on_direct_reselect(): void {
+		// Step 1 — Create a named SMTP configuration, then switch to Gmail.
+		$settings = new SettingsRepository( $this->cipher );
+		$settings->save(
+			array(
+				'provider' => array( 'active' => 'smtp' ),
+				'smtp'     => array(
+					'host'       => 'smtp.example.test',
+					'port'       => 587,
+					'encryption' => 'tls',
+					'from_email' => 'sender@example.test',
+					'username'   => 'login',
+					'password'   => 'secret',
+				),
+			)
+		);
+		$settings->configure( 'import' );
+		$smtp_id = $settings->get_active_configuration_id();
+		$this->assertNotSame( '', $smtp_id, 'Pre-condition: SMTP named config must be active.' );
+		$this->assertFalse( $settings->is_provider_verified(), 'Pre-condition: SMTP must start unverified.' );
+		$this->assertFalse( $settings->has_accepted_test_email(), 'Pre-condition: SMTP must have no test email accepted.' );
+
+		// Step 2 — Switch to Gmail (simulate old code: configurations.active not cleared).
+		$settings->save( array( 'provider' => array( 'active' => 'gmail' ) ) );
+		// Inject the stale pointer as historical pre-ff7530b code would have left it.
+		$raw                                                           = $GLOBALS['_test_wp_options'][ SettingsRepository::OPTION_KEY ] ?? array();
+		$raw['configurations']['active']                               = $smtp_id;
+		$GLOBALS['_test_wp_options'][ SettingsRepository::OPTION_KEY ] = $raw;
+		$settings = new SettingsRepository( $this->cipher );
+
+		// Step 3 — Earn Gmail-only verified+accepted progress.
+		$settings->mark_provider_verified();
+		$settings->mark_test_email_accepted();
+		$this->assertTrue( $settings->is_provider_verified(), 'Pre-condition: Gmail must be verified.' );
+		$this->assertTrue( $settings->has_accepted_test_email(), 'Pre-condition: Gmail test email must be accepted.' );
+
+		// Persist the stale pointer alongside the earned Gmail progress (simulates
+		// the state produced by save_gmail_sender() at ff7530b after earning progress).
+		$raw = $GLOBALS['_test_wp_options'][ SettingsRepository::OPTION_KEY ] ?? array();
+		$this->assertSame( $smtp_id, $raw['configurations']['active'], 'Pre-condition: stale pointer must still be present.' );
+
+		// Step 4 — Reload; simulate upgrade to current candidate without calling
+		// ensure_diagnostic_revision() (the scenario where the boot repair is bypassed
+		// because gmail_diagnostic_revision was already set at ff7530b).
+		$settings = new SettingsRepository( $this->cipher );
+		$this->assertSame( 'gmail', $settings->get_active_provider_id(), 'Pre-condition: Gmail must remain active.' );
+		$this->assertSame( $smtp_id, $settings->get_active_configuration_id(), 'Pre-condition: stale pointer must survive reload.' );
+
+		// Step 5 — Select the SMTP configuration directly (Wizard Step 2 / ConfigurationList).
+		$settings->configure( 'select', $smtp_id );
+
+		$fresh = new SettingsRepository( $this->cipher );
+		$this->assertSame( 'smtp', $fresh->get_active_provider_id(), 'SMTP must become the active provider.' );
+		$this->assertFalse(
+			$fresh->is_provider_verified(),
+			'FAILS on unpatched 3eabdb6: SMTP must remain unverified — Gmail progress must not be attributed to SMTP via the stale active pointer.'
+		);
+		$this->assertFalse(
+			$fresh->has_accepted_test_email(),
+			'FAILS on unpatched 3eabdb6: SMTP must have no accepted test email — Gmail test-email acceptance must not cross-contaminate SMTP.'
+		);
+	}
+
+	/**
+	 * Selecting a different named configuration before returning to SMTP must not
+	 * contaminate the SMTP snapshot with Gmail progress via the outgoing-snapshot
+	 * guard when configurations.active is a stale SMTP pointer.
+	 *
+	 * Without the ownership check in the guard, selecting "other" with a stale
+	 * smtp_id active_id fires the guard, saves data['provider'] (Gmail's) into
+	 * progress[smtp_rev], and that Gmail state is restored when SMTP is later
+	 * selected.
+	 *
+	 * FAILS on unpatched 3eabdb6: guard fires when selecting other_id, saves Gmail
+	 * progress into progress[smtp_rev]; then selecting smtp_id restores that
+	 * contaminated snapshot.
+	 */
+	public function test_stale_active_pointer_does_not_contaminate_smtp_snapshot_on_cross_select(): void {
+		// Step 1 — Create named SMTP and Postmark configurations; leave SMTP active.
+		$settings = new SettingsRepository( $this->cipher );
+		$settings->save(
+			array(
+				'provider' => array( 'active' => 'smtp' ),
+				'smtp'     => array(
+					'host'       => 'smtp.example.test',
+					'port'       => 587,
+					'encryption' => 'tls',
+					'from_email' => 'sender@example.test',
+					'username'   => 'login',
+					'password'   => 'secret',
+				),
+			)
+		);
+		$settings->configure( 'import' );
+		$smtp_id = $settings->get_active_configuration_id();
+		$this->assertFalse( $settings->is_provider_verified(), 'Pre-condition: SMTP unverified.' );
+
+		$postmark_id = $this->second( $settings, 'postmark' );
+
+		// Step 2 — Switch to Gmail; inject stale SMTP pointer as old code would have left.
+		$settings->save( array( 'provider' => array( 'active' => 'gmail' ) ) );
+		$raw                                                           = $GLOBALS['_test_wp_options'][ SettingsRepository::OPTION_KEY ] ?? array();
+		$raw['configurations']['active']                               = $smtp_id;
+		$GLOBALS['_test_wp_options'][ SettingsRepository::OPTION_KEY ] = $raw;
+		$settings = new SettingsRepository( $this->cipher );
+
+		// Step 3 — Earn Gmail-only verified+accepted progress.
+		$settings->mark_provider_verified();
+		$settings->mark_test_email_accepted();
+
+		// Step 4 — Select the Postmark configuration before returning to SMTP.
+		// FAILS on unpatched 3eabdb6: outgoing guard fires, saves Gmail progress
+		// into progress[smtp_rev].
+		$settings->configure( 'select', $postmark_id );
+
+		// Step 5 — Return to SMTP.
+		$settings->configure( 'select', $smtp_id );
+
+		$fresh = new SettingsRepository( $this->cipher );
+		$this->assertSame( 'smtp', $fresh->get_active_provider_id(), 'SMTP must be active.' );
+		$this->assertFalse(
+			$fresh->is_provider_verified(),
+			'FAILS on unpatched 3eabdb6: SMTP must remain unverified — cross-select must not contaminate SMTP snapshot with Gmail progress.'
+		);
+		$this->assertFalse(
+			$fresh->has_accepted_test_email(),
+			'FAILS on unpatched 3eabdb6: SMTP must have no test email — Gmail acceptance must not bleed into SMTP snapshot via cross-select.'
+		);
+	}
 }

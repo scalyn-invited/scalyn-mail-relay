@@ -1326,6 +1326,20 @@ final class SettingsRepository {
 			$this->data = $next;
 			return $this->get_diagnostic_revision();
 		}
+		// Repair a stale configurations.active pointer that survived a historical
+		// Gmail transition (pre-ff7530b NamedConfigurations::synchronize() did not
+		// clear the slot). This can occur when gmail_diagnostic_revision was already
+		// set (e.g. by save_gmail_sender() at ff7530b) so the block above was skipped.
+		if ( 'gmail' === $this->get_active_provider_id()
+			&& isset( $this->data['configurations'] )
+			&& '' !== ( $this->data['configurations']['active'] ?? '' ) ) {
+			$next                             = $this->data;
+			$next['configurations']['active'] = '';
+			if ( ! $this->persist( $next ) ) {
+				throw new \RuntimeException( 'Diagnostic configuration could not be saved.' );
+			}
+			$this->data = $next;
+		}
 		if ( '' === $this->get_diagnostic_revision() && ! $this->save( array() ) ) {
 			throw new \RuntimeException( 'Diagnostic configuration could not be saved.' );
 		}

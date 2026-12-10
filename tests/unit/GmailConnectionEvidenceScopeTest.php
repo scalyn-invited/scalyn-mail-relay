@@ -831,6 +831,90 @@ final class GmailConnectionEvidenceScopeTest extends TestCase {
 		);
 	}
 
+	/**
+	 * Historical upgrade regression: Gmail active, configurations.active still pointing
+	 * to the old SMTP item, but gmail_diagnostic_revision ALREADY SET (from a sender
+	 * change at ff7530b before the synchronize() active-slot clear was added).
+	 *
+	 * The existing boot repair only fires when gmail_diagnostic_revision is empty.
+	 * This test covers the gap: when the field was seeded by save_gmail_sender() at
+	 * ff7530b (pre-ff7530b active-slot clear), the stale pointer survives boot.
+	 *
+	 * FAILS on unpatched 3eabdb6: ensure_diagnostic_revision() skips the gmail
+	 * block (gmail_diagnostic_revision non-empty), stale pointer is never cleared,
+	 * and get_active_configuration_id() incorrectly returns smtp_id.
+	 */
+	public function test_ensure_diagnostic_revision_clears_stale_active_pointer_when_gmail_diagnostic_revision_already_set(): void {
+		// Step 1 — Build a normal post-ff7530b state using the shared helper.
+		$ctx           = $this->setup_smtp_named_config_then_gmail();
+		$smtp_id       = $ctx['smtp_id'];
+		$smtp_revision = $ctx['smtp_revision'];
+
+		// Step 2 — Simulate the stale historical state: configurations.active still
+		// points to the SMTP item (as pre-ff7530b code left it after the Gmail switch),
+		// but gmail_diagnostic_revision IS set (by save_gmail_sender() at ff7530b).
+		$raw = $GLOBALS['_test_wp_options'][ SettingsRepository::OPTION_KEY ] ?? array();
+		$this->assertNotEmpty( $raw['gmail_diagnostic_revision'] ?? '', 'Pre-condition: gmail_diagnostic_revision must already be set (from save_gmail_sender).' );
+		$raw['configurations']['active']                               = $smtp_id;
+		$GLOBALS['_test_wp_options'][ SettingsRepository::OPTION_KEY ] = $raw;
+
+		// Step 3 — Reload from the tampered store and earn Gmail-only progress.
+		$settings = new SettingsRepository( $this->cipher );
+		$settings->mark_provider_verified();
+		$settings->mark_test_email_accepted();
+
+		$this->assertSame(
+			$smtp_id,
+			$settings->get_active_configuration_id(),
+			'Pre-condition: stale pointer must be present before repair.'
+		);
+		$this->assertTrue( $settings->is_provider_verified(), 'Pre-condition: Gmail must be verified.' );
+
+		// Step 4 — Run boot repair (called by Plugin::boot() via admin_init hook).
+		$settings->ensure_diagnostic_revision();
+
+		// The stale pointer must be cleared atomically.
+		// FAILS on unpatched 3eabdb6: gmail block is skipped (gmail_diagnostic_revision
+		// non-empty), stale pointer survives, get_active_configuration_id() returns smtp_id.
+		$this->assertSame(
+			'',
+			$settings->get_active_configuration_id(),
+			'FAILS on unpatched 3eabdb6: ensure_diagnostic_revision() must clear stale configurations.active even when gmail_diagnostic_revision is already set.'
+		);
+
+		// The gmail_diagnostic_revision must be preserved (not rotated by this repair).
+		$gmail_rev_before = $raw['gmail_diagnostic_revision'];
+		$this->assertSame(
+			$gmail_rev_before,
+			$settings->get_diagnostic_revision(),
+			'gmail_diagnostic_revision must be preserved — repair must not rotate the evidence revision.'
+		);
+
+		// The SMTP item, revision, and host must remain intact.
+		$smtp_item = null;
+		foreach ( $settings->get_configurations() as $item ) {
+			if ( $item['id'] === $smtp_id ) {
+				$smtp_item = $item;
+				break;
+			}
+		}
+		$this->assertNotNull( $smtp_item, 'SMTP named configuration must still exist in the catalogue.' );
+		$this->assertSame( $smtp_revision, $smtp_item['revision'], 'SMTP item revision must be unchanged by repair.' );
+
+		// Selecting SMTP after repair must restore SMTP with no Gmail progress.
+		$settings->configure( 'select', $smtp_id );
+		$fresh = new SettingsRepository( $this->cipher );
+		$this->assertSame( 'smtp', $fresh->get_active_provider_id() );
+		$this->assertFalse(
+			$fresh->is_provider_verified(),
+			'After boot repair + SMTP select: SMTP must be unverified — no Gmail progress must bleed through.'
+		);
+		$this->assertFalse(
+			$fresh->has_accepted_test_email(),
+			'After boot repair + SMTP select: SMTP must have no accepted test email.'
+		);
+	}
+
 	// -------------------------------------------------------------------------
 	// Section 4: plain Gmail installation (no named configurations)
 	// -------------------------------------------------------------------------

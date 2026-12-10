@@ -122,7 +122,8 @@ final class NamedConfigurations {
 			$old_item = $data['configurations']['items'][ $old_active_id ] ?? null;
 			if ( null !== $old_item
 				&& $old_item['revision'] === $old_revision
-				&& in_array( $old_item['provider'], self::PROVIDERS, true ) ) {
+				&& in_array( $old_item['provider'], self::PROVIDERS, true )
+				&& ( $data['provider']['active'] ?? '' ) === $old_item['provider'] ) {
 				$data['configurations']['progress'][ $old_revision ] = $data['provider'];
 			}
 		}
@@ -135,7 +136,7 @@ final class NamedConfigurations {
 		// predate progress earned while the configuration was continuously active
 		// (e.g. verified between round-trips), and no new snapshot was taken because
 		// the outgoing and incoming revisions are the same.
-		$saved_progress                    = $id === $old_active_id
+		$saved_progress                    = $id === $old_active_id && ( $data['provider']['active'] ?? '' ) === $item['provider']
 			? $data['provider']
 			: ( $data['configurations']['progress'][ $item['revision'] ] ?? array() );
 		$data['provider']                  = array_merge(
