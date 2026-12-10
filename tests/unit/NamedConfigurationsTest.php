@@ -661,4 +661,107 @@ final class NamedConfigurationsTest extends TestCase {
 			'FAILS on unpatched 3eabdb6: SMTP must have no test email — Gmail acceptance must not bleed into SMTP snapshot via cross-select.'
 		);
 	}
+
+	/**
+	 * Requirement 4 — same-provider re-select where the active slot ID matches
+	 * but its stored item revision differs from the effective diagnostic_revision.
+	 *
+	 * This state cannot arise through any normal code path: select() always
+	 * writes diagnostic_revision = item['revision'] (line 152) and synchronize()
+	 * always writes them together (lines 219-220).  The test crafts it directly
+	 * via NamedConfigurations::select() with synthetic data to prove that the
+	 * re-select optimisation requires a provider-match guard AND a revision-match
+	 * guard before using live progress.
+	 *
+	 * Without the revision-match guard, live progress earned at diagnostic_revision
+	 * R2 would be attributed to a slot whose canonical revision is R1, violating
+	 * the evidence-scope boundary.
+	 *
+	 * Setup:
+	 *   - configurations.active = slot-A
+	 *   - provider.active = 'smtp'          (same as slot-A.provider)
+	 *   - slot-A item revision = R1
+	 *   - diagnostic_revision  = R2         (deliberately different)
+	 *   - live provider = {verified:true}   (progress earned at R2 scope)
+	 *   - progress[R1] = {}                 (no progress stored for R1)
+	 *
+	 * Expected: select(slot-A) must NOT carry the live R2 verified flag into
+	 * the R1 scope; verified must be false after the re-select.
+	 */
+	public function test_same_provider_reselect_does_not_attribute_live_progress_when_revision_does_not_match_slot_revision(): void {
+		$slot_id = '44444444-4444-4444-8444-444444444444';
+		$r1      = '55555555-5555-4555-8555-555555555555'; // item revision
+		$r2      = '66666666-6666-4666-8666-666666666666'; // diagnostic_revision (differs)
+
+		// Craft the data structure directly — this is the ONLY way to produce a
+		// state where item['revision'] ≠ diagnostic_revision; the SettingsRepository
+		// API never creates this inconsistency through normal writes.
+		$data = array(
+			'provider'             => array(
+				'active'                 => 'smtp',
+				'verified'               => true,
+				'verified_at'            => '2026-12-10T00:00:00Z',
+				'test_email_accepted_at' => '2026-12-10T00:00:00Z',
+			),
+			'diagnostic_revision'  => $r2,
+			'smtp'                 => array(
+				'host'       => 'smtp.example.test',
+				'from_email' => 'sender@example.test',
+				// No credentials_cipher — 'legacy' snapshot used below.
+			),
+			'advanced'             => array( 'dkim_selector' => '' ),
+			'configurations'       => array(
+				'active'   => $slot_id,
+				'items'    => array(
+					$slot_id => array(
+						'provider' => 'smtp',
+						'revision' => $r1,
+						'name'     => 'Production',
+						'archived' => false,
+					),
+				),
+				'revisions' => array(
+					$r1 => array(
+						'provider' => 'smtp',
+						'config'   => array(),   // empty config — legacy slot
+						'selector' => '',
+						'legacy'   => true,      // config not restored from snapshot
+					),
+				),
+				'progress'  => array(),          // no stored progress for R1
+			),
+		);
+
+		// Pre-conditions.
+		$this->assertSame( $slot_id, $data['configurations']['active'],
+			'Pre-condition: active slot ID is slot-A.' );
+		$this->assertSame( $r1, $data['configurations']['items'][ $slot_id ]['revision'],
+			'Pre-condition: item revision is R1.' );
+		$this->assertNotSame( $r1, $data['diagnostic_revision'],
+			'Pre-condition: diagnostic_revision (R2) differs from item revision (R1).' );
+		$this->assertTrue( $data['provider']['verified'],
+			'Pre-condition: live provider has verified=true (progress earned at R2 scope).' );
+
+		// Execute the re-select via the pure static method.
+		$result = NamedConfigurations::select( $data, $slot_id );
+
+		// After select(), diagnostic_revision must be R1 (the item's canonical revision).
+		$this->assertSame( $r1, $result['diagnostic_revision'],
+			'After re-select, diagnostic_revision must be the slot item revision R1.' );
+		$this->assertSame( $slot_id, $result['configurations']['active'],
+			'After re-select, configurations.active must remain slot-A.' );
+		$this->assertSame( 'smtp', $result['provider']['active'],
+			'Provider must be smtp.' );
+
+		// The critical assertion: live progress from R2 scope must NOT be attributed
+		// to the R1 slot.  With no stored progress[R1], verified must be false.
+		$this->assertFalse(
+			$result['provider']['verified'],
+			'Live verified flag earned at R2 must NOT be carried into R1 scope via re-select optimisation when item revision ≠ diagnostic_revision.'
+		);
+		$this->assertNull(
+			$result['provider']['test_email_accepted_at'],
+			'Live test_email_accepted_at earned at R2 must NOT be carried into R1 scope.'
+		);
+	}
 }

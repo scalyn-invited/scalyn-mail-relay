@@ -136,7 +136,18 @@ final class NamedConfigurations {
 		// predate progress earned while the configuration was continuously active
 		// (e.g. verified between round-trips), and no new snapshot was taken because
 		// the outgoing and incoming revisions are the same.
-		$saved_progress                    = $id === $old_active_id && ( $data['provider']['active'] ?? '' ) === $item['provider']
+		// Three guards must all hold before using live data:
+		//   1. Same slot identity   — $id === $old_active_id
+		//   2. Same provider        — live provider matches item provider
+		//   3. Same revision        — diagnostic_revision matches item revision
+		// Guard 3 prevents attributing live progress earned at one diagnostic scope
+		// to a slot whose canonical revision differs (e.g. externally inconsistent
+		// data). Normal code paths always keep diagnostic_revision === item['revision']
+		// for the active slot, so this guard never fires in production — it is a
+		// defensive boundary that makes the invariant explicit and testable.
+		$saved_progress                    = $id === $old_active_id
+			&& ( $data['provider']['active'] ?? '' ) === $item['provider']
+			&& ( $data['diagnostic_revision'] ?? '' ) === $item['revision']
 			? $data['provider']
 			: ( $data['configurations']['progress'][ $item['revision'] ] ?? array() );
 		$data['provider']                  = array_merge(
