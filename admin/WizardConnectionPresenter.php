@@ -28,12 +28,14 @@ final class WizardConnectionPresenter {
 			'smtp2go'  => __( 'Check API read access without sending mail. Allow /stats/email_cycle on your SMTP2GO key. This does not verify sending permission, sender authorization or delivery.', 'scalyn-mail-relay' ),
 			'sendgrid' => __( 'Validate the SendGrid key and request format in sandbox mode. No email is sent, and this does not prove real-send permission or recipient delivery.', 'scalyn-mail-relay' ),
 			'postmark' => __( 'Check the Postmark Server API token and Live server type without sending email. This does not verify sender authorization, sending allowance or delivery. Sandbox servers are not supported.', 'scalyn-mail-relay' ),
+			'gmail'    => __( 'Verify the Gmail OAuth token is valid and the gmail.send scope is granted. No email is sent.', 'scalyn-mail-relay' ),
 		);
 		$checks       = match ( $provider ) {
 			'brevo' => array( __( 'API account access', 'scalyn-mail-relay' ) ),
 			'smtp2go' => array( __( 'API read access via /stats/email_cycle', 'scalyn-mail-relay' ) ),
 			'sendgrid' => array( __( 'API key validation', 'scalyn-mail-relay' ), __( 'Request format in sandbox mode', 'scalyn-mail-relay' ) ),
 			'postmark' => array( __( 'Server API token access', 'scalyn-mail-relay' ), __( 'Live server type', 'scalyn-mail-relay' ) ),
+			'gmail' => array( __( 'OAuth token validity', 'scalyn-mail-relay' ), __( 'gmail.send scope grant', 'scalyn-mail-relay' ) ),
 			default => array(),
 		};
 		$limits = match ( $provider ) {
@@ -41,6 +43,7 @@ final class WizardConnectionPresenter {
 			'smtp2go' => array( __( 'Sending permission', 'scalyn-mail-relay' ), __( 'Sender authorization', 'scalyn-mail-relay' ), __( 'Delivery', 'scalyn-mail-relay' ) ),
 			'sendgrid' => array( __( 'Real-send permission', 'scalyn-mail-relay' ), __( 'Recipient delivery', 'scalyn-mail-relay' ) ),
 			'postmark' => array( __( 'Sender authorization', 'scalyn-mail-relay' ), __( 'Sending allowance', 'scalyn-mail-relay' ), __( 'Delivery', 'scalyn-mail-relay' ) ),
+			'gmail' => array( __( 'Sender authorization', 'scalyn-mail-relay' ), __( 'Sending quota', 'scalyn-mail-relay' ), __( 'Recipient delivery', 'scalyn-mail-relay' ) ),
 			default => array(),
 		};
 		$callout = match ( $provider ) {
@@ -78,6 +81,10 @@ final class WizardConnectionPresenter {
 				! empty( $public_config['has_password'] ) => __( 'Password saved; no username saved', 'scalyn-mail-relay' ),
 				default => __( 'No login saved', 'scalyn-mail-relay' ),
 			};
+		} elseif ( 'gmail' === $provider ) {
+			$credential = ! empty( $public_config['connected'] )
+				? ( ! empty( $public_config['from_email'] ) ? (string) $public_config['from_email'] : __( 'Connected', 'scalyn-mail-relay' ) )
+				: __( 'Not connected', 'scalyn-mail-relay' );
 		}
 		$email  = $public_config['from_email'] ?? '';
 		$domain = is_string( $email ) && str_contains( $email, '@' ) ? substr( $email, strrpos( $email, '@' ) + 1 ) : '';
@@ -85,7 +92,7 @@ final class WizardConnectionPresenter {
 			'provider'         => $label,
 			'is_smtp'          => 'smtp' === $provider,
 			'description'      => $descriptions[ $provider ] ?? __( 'Test the connection to the configured provider without sending a test email.', 'scalyn-mail-relay' ),
-			'credential_label' => 'smtp' === $provider ? __( 'Login', 'scalyn-mail-relay' ) : ( 'postmark' === $provider ? __( 'Server API token', 'scalyn-mail-relay' ) : __( 'API key', 'scalyn-mail-relay' ) ),
+			'credential_label' => 'smtp' === $provider ? __( 'Login', 'scalyn-mail-relay' ) : ( 'postmark' === $provider ? __( 'Server API token', 'scalyn-mail-relay' ) : ( 'gmail' === $provider ? __( 'Authorized account', 'scalyn-mail-relay' ) : __( 'API key', 'scalyn-mail-relay' ) ) ),
 			'credential'       => $credential,
 			'domain'           => $domain,
 			'checks'           => $checks,
